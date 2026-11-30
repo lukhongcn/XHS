@@ -5,9 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Globalization;
 using System.Text;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-using S7.Net;
 
 internal sealed class MainForm : Form
 {
@@ -29,9 +27,9 @@ internal sealed class MainForm : Form
     private readonly Label partProcessFailureValue = new Label { Text = "PLC寄存器中的值：--", AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Label barcodeCheckValue = new Label { Text = "检测 --", AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Label plcResultStatus = new Label { Text = "PLCResult：等待处理", AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly Label communicationStatusValue = new Label { Text = "通讯状态：未启动", AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Timer plcValueTimer = new Timer { Interval = 500 };
     private readonly S7Help s7Help = new S7Help();
-    private readonly MESHelp mesHelp = new MESHelp();
     private readonly TextBox log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both };
     private readonly TextBox plcResultLog = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both };
     private Process serverProcess;
@@ -40,7 +38,8 @@ internal sealed class MainForm : Form
     private ToolStripMenuItem readTestMenu;
     private bool heartbeatWarningShown;
     private string lastPlcResultWarning;
-    private int plcValueReading;
+    private PlcConfig displayTarget;
+    private string displayConfigurationError;
 
     public MainForm()
     {
@@ -58,6 +57,7 @@ internal sealed class MainForm : Form
             plcValueTimer.Stop();
             StopHeartbeatMonitor();
             StopBarcodeMonitor();
+            s7Help.Dispose();
             StopServer();
         };
         Shown += (sender, args) => StartHeartbeatMonitor(sender, args);
@@ -75,6 +75,7 @@ internal sealed class MainForm : Form
         var allowReadTest = new ToolStripMenuItem("允许读取测试");
         allowReadTest.Click += RunAllowReadTest;
         readTestMenu = new ToolStripMenuItem("读取");
+        readTestMenu.Enabled = false;
         readTestMenu.Click += RunReadTest;
         testMenu.DropDownItems.Add(stopPlcHeartbeat);
         testMenu.DropDownItems.Add(barcodeRequest);
@@ -176,8 +177,8 @@ internal sealed class MainForm : Form
         panel.Controls.Add(new Label { Text = "PLCResult 状态", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 6);
         panel.Controls.Add(plcResultStatus, 1, 6);
         panel.SetColumnSpan(plcResultStatus, 2);
-        panel.Controls.Add(new Label { Text = "心跳监控：自动运行", AutoSize = true, Anchor = AnchorStyles.Left }, 3, 6);
-        panel.SetColumnSpan(panel.GetControlFromPosition(3, 6), 3);
+        panel.Controls.Add(communicationStatusValue, 3, 6);
+        panel.SetColumnSpan(communicationStatusValue, 3);
 
         group.Controls.Add(panel);
         return group;
@@ -228,6 +229,7 @@ internal sealed class MainForm : Form
 
         panel.Controls.Add(new Label { Text = "PLC 地址", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
         ip.Dock = DockStyle.Fill;
+        ip.ReadOnly = true;
         panel.Controls.Add(ip, 1, 0);
         panel.Controls.Add(new Label { Text = "S7端口：102（固定）", AutoSize = true, Anchor = AnchorStyles.Left }, 2, 0);
 
@@ -296,10 +298,12 @@ internal sealed class MainForm : Form
         {
             if (serverProcess != null && !serverProcess.HasExited) { WriteLog("Server 已在运行。"); return; }
             if (!File.Exists(serverPath.Text)) throw new FileNotFoundException("找不到 S7ServerSimulator.exe", serverPath.Text);
+            string configPath = FindHeartbeatConfig();
+            if (!File.Exists(configPath)) throw new FileNotFoundException("找不到 S7client.json", configPath);
             serverProcess = Process.Start(new ProcessStartInfo
             {
                 FileName = serverPath.Text,
-                Arguments = string.Format("--db {0} --length {1} --stop-heartbeat-after-seconds {2}", (int)db.Value, (int)serverLength.Value, (int)stopHeartbeatAfterSeconds.Value),
+                Arguments = string.Format("--config \"{0}\" --stop-heartbeat-after-seconds {1}", configPath, (int)stopHeartbeatAfterSeconds.Value),
                 WorkingDirectory = Path.GetDirectoryName(serverPath.Text),
                 UseShellExecute = true
             });
@@ -324,37 +328,7 @@ internal sealed class MainForm : Form
     {
         string barcode = PromptBarcode();
         if (barcode == null) return;
-
-        try
-        {
-            string configPath = FindHeartbeatConfig();
-            HeartbeatConfig config = s7Help.ReadHeartbeatConfig(configPath);
-            PlcConfig target = config.Plc.FirstOrDefault(item => string.Equals(item.Ip, ip.Text.Trim(), StringComparison.OrdinalIgnoreCase)) ?? config.Plc[0];
-            if (target.Barcode == null) throw new InvalidOperationException("配置中没有 barcode 地址块。");
-            if (target.Interaction == null) throw new InvalidOperationException("配置中没有 interaction 地址块。");
-
-            byte[] barcodeBytes = Encoding.ASCII.GetBytes(barcode);
-            if (barcodeBytes.Length > target.Barcode.MaxLength)
-                throw new InvalidOperationException("条码长度不能超过 " + target.Barcode.MaxLength + " 字节。");
-
-            using (var plc = new Plc(CpuType.S71200, target.Ip, (short)target.Rack, (short)target.Slot))
-            {
-                plc.Open();
-                byte[] barcodeBlock = new byte[target.Barcode.MaxLength + 2];
-                barcodeBlock[0] = (byte)target.Barcode.MaxLength;
-                barcodeBlock[1] = (byte)barcodeBytes.Length;
-                Buffer.BlockCopy(barcodeBytes, 0, barcodeBlock, 2, barcodeBytes.Length);
-                s7Help.WriteBlock(plc, target.Barcode.Db, target.Barcode.ByteOffset, barcodeBlock);
-
-                s7Help.WriteBit(plc, target.Interaction.Db, target.Interaction.ByteOffset, target.Interaction.Bit, true);
-                plc.Close();
-            }
-            WriteLog("条码请求已发送：" + barcode + "，写入 DB" + target.Barcode.Db + "." + target.Barcode.ByteOffset + ".0，交互位已置 True。");
-        }
-        catch (Exception ex)
-        {
-            WriteLog("条码请求失败：" + ex.Message);
-        }
+        if (!s7Help.QueueTestBarcode(barcode, WriteLog)) WriteLog("条码测试未加入队列。");
     }
 
     private void RunAllowReadTest(object sender, EventArgs args)
@@ -376,50 +350,7 @@ internal sealed class MainForm : Form
                 || detectionResult < 0 || detectionResult > 2)
                 throw new InvalidOperationException("检测结果必须输入 0、1 或 2。");
 
-            HeartbeatConfig config = s7Help.ReadHeartbeatConfig(FindHeartbeatConfig());
-            PlcConfig target = config.Plc.FirstOrDefault(item => string.Equals(item.Ip, ip.Text.Trim(), StringComparison.OrdinalIgnoreCase)) ?? config.Plc[0];
-            if (target.ReadPermission == null)
-                throw new InvalidOperationException("配置中没有允许读取地址块。");
-
-            string barcode;
-            using (var plc = new Plc(CpuType.S71200, target.Ip, (short)target.Rack, (short)target.Slot))
-            {
-                plc.Open();
-                byte[] requestBytes = s7Help.ReadBlock(plc, target.ReadPermission.Db, target.ReadPermission.ByteOffset, 1);
-                if ((requestBytes[0] & (1 << target.ReadPermission.Bit)) != 0)
-                    throw new InvalidOperationException("上一次 DB50.266.4 保存请求仍为 1，请先由 PLC 清零后再测试。");
-                byte[] barcodeBytes = s7Help.ReadBlock(plc, target.Barcode.Db, target.Barcode.ByteOffset, target.Barcode.MaxLength + 2);
-                barcode = mesHelp.DecodeBarcode(barcodeBytes, target.Barcode);
-            }
-            if (string.IsNullOrWhiteSpace(barcode))
-                throw new InvalidOperationException("PLC 的 DB50.2.0 没有读取到二维码。");
-
-            byte[] valueBytes = Encoding.ASCII.GetBytes(barcode);
-            if (target.Barcode == null || valueBytes.Length > target.Barcode.MaxLength)
-                throw new InvalidOperationException("输入值长度超过 DB50.2.0 的配置长度。");
-            if (target.TestValue == null || target.TestValue.Length != 4)
-                throw new InvalidOperationException("testValue 必须配置为 4 字节 REAL。");
-
-            using (var plc = new Plc(CpuType.S71200, target.Ip, (short)target.Rack, (short)target.Slot))
-            {
-                plc.Open();
-                byte[] barcodeBlock = new byte[target.Barcode.MaxLength + 2];
-                barcodeBlock[0] = (byte)target.Barcode.MaxLength;
-                barcodeBlock[1] = (byte)valueBytes.Length;
-                Buffer.BlockCopy(valueBytes, 0, barcodeBlock, 2, valueBytes.Length);
-                s7Help.WriteBlock(plc, target.Barcode.Db, target.Barcode.ByteOffset, barcodeBlock);
-
-                byte[] realBytes = BitConverter.GetBytes(testValue);
-                if (BitConverter.IsLittleEndian) Array.Reverse(realBytes);
-                s7Help.WriteBlock(plc, target.TestValue.Db, target.TestValue.ByteOffset, realBytes);
-
-                byte[] judgementBytes = new byte[target.Judgement.Length];
-                judgementBytes[0] = (byte)((detectionResult >> 8) & 0xFF);
-                judgementBytes[1] = (byte)(detectionResult & 0xFF);
-                s7Help.WriteBlock(plc, target.Judgement.Db, target.Judgement.ByteOffset, judgementBytes);
-                s7Help.WriteBit(plc, target.ReadPermission.Db, target.ReadPermission.ByteOffset, target.ReadPermission.Bit, true);
-            }
-            WriteLog(string.Format("读取测试数据已写入：PLC二维码={0}，检测结果={1}，REAL测试值={2}，DB50.266.4=1；等待后台保存并反馈 266.5/266.6", barcode, detectionResult, testValue));
+            if (!s7Help.QueueTestRead(testValue, detectionResult, WriteLog)) WriteLog("读取测试未加入队列。");
         }
         catch (Exception ex)
         {
@@ -476,84 +407,56 @@ internal sealed class MainForm : Form
 
     private void RunTest(object sender, EventArgs args)
     {
-        var testArgs = new[] { "--ip", ip.Text.Trim(), "--db", db.Value.ToString(), "--offset", offset.Value.ToString(), "--length", readLength.Value.ToString() };
-        var original = Console.Out;
-        using (var writer = new StringWriter())
-        {
-            Console.SetOut(writer);
-            Program.RunCli(testArgs);
-            Console.SetOut(original);
-            WriteLog(writer.ToString().TrimEnd());
-        }
+        if (!s7Help.QueueRawReadWriteTest((int)db.Value, (int)offset.Value, (int)readLength.Value, WriteLog))
+            WriteLog("原始读写测试未加入队列。");
     }
 
     private void ReadHeartbeatValues(object sender, EventArgs args)
     {
-        if (System.Threading.Interlocked.Exchange(ref plcValueReading, 1) != 0) return;
-        string plcIp = ip.Text.Trim();
-        Task.Run(() =>
+        S7RuntimeSnapshot state = s7Help.GetSnapshot();
+        if (!string.IsNullOrWhiteSpace(displayConfigurationError))
         {
-            string plcValue = "PLC寄存器中的值：--";
-            string interaction = "PLC寄存器中的值：--";
-            string readPermission = "PLC寄存器中的值：--";
-            string saveStatus = "PLC寄存器中的值：--";
-            string saveFailure = "PLC寄存器中的值：--";
-            string barcode = "PLC寄存器中的值：--";
-            string mesValue = "PLC寄存器中的值：--";
-            string partProcessResult = "PLC寄存器中的值：--";
-            string partProcessFailure = "PLC寄存器中的值：--";
-            bool readAllowed = false;
-            try
-            {
-                using (var plc = new Plc(CpuType.S71200, plcIp, 0, 1))
-                {
-                    plc.Open();
-                    byte[] bytes = s7Help.ReadBlock(plc, 50, 266, 1);
-                    plcValue = "PLC寄存器中的值：" + ((bytes[0] & 0x01) != 0 ? "1" : "0");
-                    HeartbeatConfig config = s7Help.ReadHeartbeatConfig(FindHeartbeatConfig());
-                    PlcConfig target = config.Plc.FirstOrDefault(item => string.Equals(item.Ip, plcIp, StringComparison.OrdinalIgnoreCase)) ?? config.Plc[0];
-                    interaction = "PLC寄存器中的值：" + (target.Interaction != null && mesHelp.IsBarcodeRequest(bytes[0], target.Interaction) ? "1" : "0");
-                    readAllowed = target.ReadPermission != null && (bytes[0] & (1 << target.ReadPermission.Bit)) != 0;
-                    readPermission = "PLC寄存器中的值：" + (readAllowed ? "1" : "0");
-                    partProcessResult = "PLC寄存器中的值：" + (target.PartProcessResult != null && (bytes[0] & (1 << target.PartProcessResult.Bit)) != 0 ? "1" : "0");
-                    partProcessFailure = "PLC寄存器中的值：" + (target.PartProcessFailure != null && (bytes[0] & (1 << target.PartProcessFailure.Bit)) != 0 ? "1" : "0");
-                    saveStatus = "PLC寄存器中的值：" + (target.SaveStatus != null && (bytes[0] & (1 << target.SaveStatus.Bit)) != 0 ? "1" : "0");
-                    saveFailure = "PLC寄存器中的值：" + (target.SaveFailure != null && (bytes[0] & (1 << target.SaveFailure.Bit)) != 0 ? "1" : "0");
-                    if (target.Barcode != null)
-                    {
-                        byte[] barcodeBytes = s7Help.ReadBlock(plc, target.Barcode.Db, target.Barcode.ByteOffset, target.Barcode.MaxLength + 2);
-                        barcode = "PLC寄存器中的值：" + mesHelp.DecodeBarcode(barcodeBytes, target.Barcode);
-                    }
+            UpdateHeartbeatValues("PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--",
+                "PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--",
+                "PLC寄存器中的值：--", "PLC寄存器中的值：--", "配置错误：" + displayConfigurationError);
+            ResetHeartbeatWarning();
+            return;
+        }
+        if (displayTarget == null || !state.TcpConnected || !state.Flags.HasValue)
+        {
+            UpdateHeartbeatValues("PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--",
+                "PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--",
+                "PLC寄存器中的值：--", "PLC寄存器中的值：--", displayTarget == null ? "通讯状态：等待启动" : "通讯状态：离线");
+            if (displayTarget != null && !string.Equals(state.ConnectionState, "Stopped", StringComparison.OrdinalIgnoreCase))
+                ShowHeartbeatWarning("PLC=" + displayTarget.Ip + " 通讯状态：离线；" + (state.LastError ?? "等待连接"));
+            return;
+        }
 
-                    // 心跳监控进程运行时由它负责写 MES 心跳；否则由界面轮询负责翻转 DB50.DBX266.7。
-                    if (!s7Help.IsHeartbeatMonitoring)
-                    {
-                        bool nextMesHeartbeat = (bytes[0] & (1 << target.MesHeartbeatBit)) == 0;
-                        s7Help.WriteBit(plc, target.Db, target.ByteOffset, target.MesHeartbeatBit, nextMesHeartbeat);
-                        bytes = s7Help.ReadBlock(plc, 50, 266, 1);
-                    }
-                    mesValue = "PLC寄存器中的值：" + ((bytes[0] & 0x80) != 0 ? "1" : "0");
-                    plc.Close();
-                }
-            }
-            catch
-            {
-                // PLC 未连接时保持 --，避免通信轮询打断界面操作。
-            }
-            finally
-            {
-                System.Threading.Interlocked.Exchange(ref plcValueReading, 0);
-            }
-
-            if (!IsDisposed && IsHandleCreated)
-            {
-                try { BeginInvoke(new Action<string, string, string, string, string, string, string, string, string, bool>(UpdateHeartbeatValues), plcValue, interaction, readPermission, saveStatus, saveFailure, barcode, mesValue, partProcessResult, partProcessFailure, readAllowed); }
-                catch (InvalidOperationException) { }
-            }
-        });
+        byte flags = state.Flags.Value;
+        const string value = "PLC寄存器中的值：";
+        UpdateHeartbeatValues(
+            value + ((flags & (1 << displayTarget.PlcHeartbeatBit)) != 0 ? "1" : "0"),
+            value + ((flags & (1 << displayTarget.Interaction.Bit)) != 0 ? "1" : "0"),
+            value + ((flags & (1 << displayTarget.ReadPermission.Bit)) != 0 ? "1" : "0"),
+            value + ((flags & (1 << displayTarget.SaveStatus.Bit)) != 0 ? "1" : "0"),
+            value + ((flags & (1 << displayTarget.SaveFailure.Bit)) != 0 ? "1" : "0"),
+            value + (state.Barcode ?? "--"),
+            value + ((flags & (1 << displayTarget.MesHeartbeatBit)) != 0 ? "1" : "0"),
+            value + ((flags & (1 << displayTarget.PartProcessResult.Bit)) != 0 ? "1" : "0"),
+            value + ((flags & (1 << displayTarget.PartProcessFailure.Bit)) != 0 ? "1" : "0"),
+            "IP=" + displayTarget.Ip + "，TCP=" + (state.TcpConnected ? "正常" : "断开")
+                + "，PLC心跳=" + (state.PlcHeartbeatStatus ?? (state.PlcHeartbeatHealthy ? "正常" : "异常"))
+                + "，MES=" + state.MesBusinessStatus
+                + "，连接代次=" + state.ConnectionGeneration
+                + "，最近通讯=" + (state.LastSuccessfulCommunicationUtc.HasValue
+                    ? state.LastSuccessfulCommunicationUtc.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "--"));
+        if (!state.TcpConnected || string.Equals(state.PlcHeartbeatStatus, "超时", StringComparison.OrdinalIgnoreCase))
+            ShowHeartbeatWarning("PLC=" + displayTarget.Ip + " 通讯或 PLC 心跳异常；" + (state.LastError ?? state.PlcHeartbeatStatus));
+        else if (state.PlcHeartbeatHealthy)
+            ResetHeartbeatWarning();
     }
 
-    private void UpdateHeartbeatValues(string plcValue, string interaction, string readPermission, string saveStatus, string saveFailure, string barcode, string mesValue, string partProcessResult, string partProcessFailure, bool readAllowed)
+    private void UpdateHeartbeatValues(string plcValue, string interaction, string readPermission, string saveStatus, string saveFailure, string barcode, string mesValue, string partProcessResult, string partProcessFailure, string status)
     {
         if (IsDisposed) return;
         plcHeartbeatValue.Text = plcValue;
@@ -568,7 +471,8 @@ internal sealed class MainForm : Form
         mesHeartbeatValue.Text = mesValue;
         partProcessResultValue.Text = partProcessResult;
         partProcessFailureValue.Text = partProcessFailure;
-        if (readTestMenu != null) readTestMenu.Enabled = true;
+        communicationStatusValue.Text = status;
+        if (readTestMenu != null) readTestMenu.Enabled = s7Help.IsTestMode;
     }
 
     private void StartHeartbeatMonitor(object sender, EventArgs args)
@@ -586,6 +490,21 @@ internal sealed class MainForm : Form
 
             heartbeatWarningShown = false;
             log.BackColor = SystemColors.Window;
+            try
+            {
+                HeartbeatConfig displayConfig = s7Help.ReadHeartbeatConfig(configPath);
+                if (displayConfig.Plc == null || displayConfig.Plc.Length != 1)
+                    throw new InvalidDataException("生产运行时必须且只能配置一台 PLC。 ");
+                displayTarget = displayConfig.Plc[0];
+                ip.Text = displayTarget.Ip;
+                displayConfigurationError = null;
+            }
+            catch (Exception configException)
+            {
+                displayTarget = null;
+                displayConfigurationError = configException.Message;
+                throw;
+            }
             string logDirectory = Path.Combine(AppContext.BaseDirectory, "logs");
             Directory.CreateDirectory(logDirectory);
             string logPath = Path.Combine(logDirectory, "heartbeat-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
@@ -620,14 +539,15 @@ internal sealed class MainForm : Form
     {
         try
         {
-            if (!s7Help.IsHeartbeatMonitoring) return;
             s7Help.StopHeartbeatMonitor();
-            WriteHeartbeatLog("心跳监控已停止。");
+            if (!s7Help.IsHeartbeatMonitoring && !s7Help.IsBarcodeMonitoring)
+                WriteHeartbeatLog("心跳监控已停止。");
         }
         catch (Exception ex) { WriteLog("停止心跳监控失败：" + ex.Message); }
         finally
         {
-            CloseHeartbeatLogWriter();
+            if (!s7Help.IsHeartbeatMonitoring && !s7Help.IsBarcodeMonitoring)
+                CloseHeartbeatLogWriter();
         }
     }
 
@@ -635,29 +555,54 @@ internal sealed class MainForm : Form
     {
         try
         {
-            if (!s7Help.IsBarcodeMonitoring) return;
             s7Help.StopBarcodeMonitor();
-            WriteHeartbeatLog("条码监控线程已停止。");
+            if (!s7Help.IsBarcodeMonitoring) WriteHeartbeatLog("条码监控线程已停止。");
         }
         catch (Exception ex) { WriteLog("停止条码监控失败：" + ex.Message); }
     }
 
     private void WriteHeartbeatLog(string message)
     {
+        if (message == null) return;
+        if (InvokeRequired)
+        {
+            try { BeginInvoke(new Action<string>(WriteHeartbeatLog), message); }
+            catch (InvalidOperationException) { }
+            return;
+        }
+        if (IsDisposed) return;
+        if (message.Length > 4000) message = message.Substring(0, 4000) + " ...(truncated)";
         string line = DateTime.Now.ToString("HH:mm:ss") + " " + message;
+        string logWriteError = null;
         lock (heartbeatLogSync)
         {
-            if (heartbeatLogWriter != null) heartbeatLogWriter.WriteLine(line);
+            if (heartbeatLogWriter != null)
+            {
+                try { heartbeatLogWriter.WriteLine(line); }
+                catch (Exception ex)
+                {
+                    logWriteError = ex.ToString();
+                    StreamWriter failedWriter = heartbeatLogWriter;
+                    heartbeatLogWriter = null;
+                    try { failedWriter.Dispose(); } catch { }
+                }
+            }
         }
+        if (logWriteError != null) WriteLog("心跳日志文件写入失败，已停止文件写入但不影响通讯：" + logWriteError);
         WriteLog(message);
         UpdateBarcodeCheckResult(message);
         if (message.StartsWith("PLC_RESULT_PROCESS", StringComparison.OrdinalIgnoreCase))
             UpdatePLCResultStatus(message);
         if (message.StartsWith("PLC_RESULT_PROCESS", StringComparison.OrdinalIgnoreCase))
             ShowPLCResultWarning(message);
-        if (message.IndexOf("STATUS=OK", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (message.IndexOf("STATUS=OK", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("PLC_HEARTBEAT_RECOVERED", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("PLC_HEARTBEAT_NORMAL", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("TCP_RECOVERED", StringComparison.OrdinalIgnoreCase) >= 0)
             ResetHeartbeatWarning();
-        if (message.IndexOf("COMMUNICATION_FAULT", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (message.IndexOf("COMMUNICATION_FAULT", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("PLC_HEARTBEAT_TIMEOUT", StringComparison.OrdinalIgnoreCase) >= 0
+            || message.IndexOf("TCP_DISCONNECTED", StringComparison.OrdinalIgnoreCase) >= 0)
             ShowHeartbeatWarning(message);
     }
 
@@ -671,7 +616,9 @@ internal sealed class MainForm : Form
         }
         if (IsDisposed || !IsPLCResultFailure(message) || string.Equals(lastPlcResultWarning, message, StringComparison.Ordinal)) return;
         lastPlcResultWarning = message;
-        MessageBox.Show(this, message, "PLCResult 处理失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        // PLCResult faults are notifications only. Do not block the WinForms
+        // UI with a modal dialog while the PLC communication runtime continues.
+        plcResultStatus.ForeColor = Color.Firebrick;
     }
 
     private void UpdatePLCResultStatus(string message)
@@ -722,6 +669,24 @@ internal sealed class MainForm : Form
             displayText = "检测 " + ReadBarcodePartNoId(message, rejectedIndex + rejectedMarker.Length) + "失败";
         }
 
+        const string currentMarker = "BARCODE_REQUEST barcode=";
+        int currentIndex = message.IndexOf(currentMarker, StringComparison.OrdinalIgnoreCase);
+        if (currentIndex >= 0)
+        {
+            string currentText = message.Substring(currentIndex + currentMarker.Length);
+            int commaIndex = currentText.IndexOf(',');
+            string currentBarcode = (commaIndex >= 0 ? currentText.Substring(0, commaIndex) : currentText).Trim();
+            int processIndex = currentText.IndexOf("processno=", StringComparison.OrdinalIgnoreCase);
+            string processValue = processIndex < 0 ? string.Empty
+                : currentText.Substring(processIndex + "processno=".Length);
+            int processEnd = processValue.IndexOf(',');
+            if (processEnd >= 0) processValue = processValue.Substring(0, processEnd);
+            processValue = processValue.Trim();
+            bool accepted = processIndex >= 0 && !string.IsNullOrWhiteSpace(processValue)
+                && !processValue.Equals("未找到", StringComparison.OrdinalIgnoreCase);
+            displayText = "检测 " + currentBarcode + (accepted ? "成功" : "失败");
+        }
+
         if (displayText == null) return;
         if (InvokeRequired)
         {
@@ -754,7 +719,8 @@ internal sealed class MainForm : Form
         if (IsDisposed || heartbeatWarningShown) return;
         heartbeatWarningShown = true;
         log.BackColor = Color.MistyRose;
-        MessageBox.Show(this, message, "S7 心跳警示", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        // The alarm is represented by the log and status color. A modal
+        // MessageBox must not pause PLC heartbeats or automatic reconnects.
     }
 
     private void ResetHeartbeatWarning()
@@ -791,7 +757,21 @@ internal sealed class MainForm : Form
         TextBox targetLog = message.StartsWith("PLC_RESULT_PROCESS", StringComparison.OrdinalIgnoreCase)
             ? plcResultLog
             : log;
-        targetLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + " " + message + Environment.NewLine);
+        string safeMessage = message ?? string.Empty;
+        if (safeMessage.Length > 4000) safeMessage = safeMessage.Substring(0, 4000) + " ...(truncated)";
+        try
+        {
+            targetLog.AppendText(DateTime.Now.ToString("HH:mm:ss") + " " + safeMessage + Environment.NewLine);
+            const int maxLogLength = 20000;
+            if (targetLog.TextLength > maxLogLength)
+            {
+                targetLog.Select(0, targetLog.TextLength - maxLogLength);
+                targetLog.SelectedText = string.Empty;
+                targetLog.SelectionStart = targetLog.TextLength;
+                targetLog.ScrollToCaret();
+            }
+        }
+        catch (InvalidOperationException) { }
     }
 
     private string FindHeartbeatConfig()
