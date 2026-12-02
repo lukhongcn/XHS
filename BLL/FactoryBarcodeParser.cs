@@ -99,9 +99,10 @@ namespace XHS.BLL
                         "ProductDate");
 
                     int qty;
-                    if (!int.TryParse(qtyText, out qty))
+                    if (!int.TryParse(qtyText, out qty) || qty <= 0)
                     {
-                        qty = 0;
+                        // 数量无效时当前规则不算匹配，继续尝试下一条格式规则。
+                        continue;
                     }
 
                     PartInfo partInfo = new PartInfo();
