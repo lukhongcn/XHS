@@ -1,0 +1,79 @@
+{
+  "tb_ScanFlow": [
+    {
+      "flowCode": "WXPDA_BUSHING",
+      "flowName": "WXPDA襯套掃描流程",
+      "customerId": "FZXHS",
+      "enabled": true,
+      "remark": "總成二維碼、時間批次、零件碼及襯套二維碼掃描流程"
+    }
+  ],
+  "tb_ScanFlowStep": [
+    {
+      "flowCode": "WXPDA_BUSHING",
+      "stepNo": 1,
+      "stepCode": "ASSEMBLY",
+      "stepName": "掃描總成二維碼",
+      "scanType": "RAW",
+      "ruleName": "",
+      "customerId": null,
+      "labelType": "WXPDAAssemblyScan",
+      "allowRepeat": false,
+      "endControlId": null,
+      "endCompareControlId": null,
+      "repeatScope": "NONE",
+      "repeatGroupCode": null,
+      "maxScanPerCycle": 1
+    },
+    {
+      "flowCode": "WXPDA_BUSHING",
+      "stepNo": 2,
+      "stepCode": "TIME_BATCH",
+      "stepName": "掃描鋼印批次號",
+      "scanType": "RAW",
+      "ruleCode": "WXPDA_STEEL_BATCH_NO",
+      "ruleName": "WXPDA鋼印批次號",
+      "customerId": null,
+      "labelType": "WXPDAStampBatchScan",
+      "allowRepeat": false,
+      "endControlId": null,
+      "endCompareControlId": null,
+      "repeatScope": "NONE",
+      "repeatGroupCode": null,
+      "maxScanPerCycle": 1
+    },
+    {
+      "flowCode": "WXPDA_BUSHING",
+      "stepNo": 3,
+      "stepCode": "PART",
+      "stepName": "掃描子件零件碼",
+      "scanType": "CHILD_PART",
+      "ruleCode": "WXPDA_CHILD_PART_QR",
+      "ruleName": "WXPDA子件二维码",
+      "customerId": "FZXHS",
+      "labelType": "PackingPartScan",
+      "allowRepeat": false,
+      "endControlId": null,
+      "endCompareControlId": null,
+      "repeatScope": "NONE",
+      "repeatGroupCode": null,
+      "maxScanPerCycle": 1
+    },
+    {
+      "flowCode": "WXPDA_BUSHING",
+      "stepNo": 4,
+      "stepCode": "BUSHING",
+      "stepName": "掃描襯套二維碼",
+      "scanType": "BUSHING",
+      "ruleName": "WXPDA衬套二维码",
+      "customerId": "FZXHS",
+      "labelType": "PackingPartScan",
+      "allowRepeat": true,
+      "endControlId": "currentComponentScannedQuantity",
+      "endCompareControlId": "currentComponentQuantity",
+      "repeatScope": "GROUP",
+      "repeatGroupCode": "BUSHING_COMPONENT",
+      "maxScanPerCycle": null
+    }
+  ]
+}

@@ -1,0 +1,122 @@
+{
+  "rules": [
+    {
+      "ruleId": 25,
+      "ruleCode": "WXPDA_BUSHING_QR",
+      "ruleName": "WXPDA衬套二维码",
+      "labelType": "PackingPartScan",
+      "customerId": "FZXHS",
+      "parseType": "REGEX",
+      "separator": "$",
+      "keySeparator": "#",
+      "version": 1,
+      "enabled": true,
+      "remark": "10=衬套零件号；11=衬套厂商代码；12=衬套批次号；33=追溯码（可选）",
+      "matchRegex": "^10#(?<MaterialNo>[A-Z0-9-]+)\\$11#(?<SupplierCode>[A-Za-z0-9-]+)\\$12#(?<BatchNo>[0-9]{8,12})(?:\\$33#(?<QrCode>[A-Za-z0-9-]+))?\\$$",
+      "fields": [
+        {
+          "fieldName": "MaterialNo",
+          "dataType": "STRING",
+          "keyCode": "10",
+          "required": true,
+          "sortNo": 10
+        },
+        {
+          "fieldName": "SupplierCode",
+          "dataType": "STRING",
+          "keyCode": "11",
+          "required": true,
+          "sortNo": 20
+        },
+        {
+          "fieldName": "BatchNo",
+          "dataType": "BATCH",
+          "keyCode": "12",
+          "required": true,
+          "sortNo": 30
+        },
+        {
+          "fieldName": "QrCode",
+          "dataType": "STRING",
+          "keyCode": "33",
+          "required": false,
+          "sortNo": 40
+        }
+      ]
+    },
+    {
+      "ruleId": null,
+      "ruleCode": "WXPDA_CHILD_PART_QR",
+      "ruleName": "WXPDA子件二维码",
+      "labelType": "PackingPartScan",
+      "customerId": "FZXHS",
+      "parseType": "REGEX",
+      "separator": "$",
+      "keySeparator": "#",
+      "version": 1,
+      "enabled": true,
+      "remark": "10=子件零件号；11=供应商编码；12=生产日期流水码，12字段为8位日期，可选4位流水号",
+      "matchRegex": "^10#(?<MaterialNo>[A-Z0-9-]+)\\$11#(?<SupplierCode>[A-Za-z0-9-]+)\\$12#(?<BatchNo>(?<ProductionDate>[0-9]{8})(?<SerialNo>[0-9]{4})?)\\$$",
+      "fields": [
+        {
+          "fieldName": "MaterialNo",
+          "dataType": "STRING",
+          "keyCode": "10",
+          "required": true,
+          "sortNo": 10
+        },
+        {
+          "fieldName": "SupplierCode",
+          "dataType": "STRING",
+          "keyCode": "11",
+          "required": true,
+          "sortNo": 20
+        },
+        {
+          "fieldName": "BatchNo",
+          "dataType": "BATCH",
+          "keyCode": "12",
+          "required": true,
+          "sortNo": 30
+        },
+        {
+          "fieldName": "ProductionDate",
+          "dataType": "DATE",
+          "keyCode": "12",
+          "required": true,
+          "sortNo": 40
+        },
+        {
+          "fieldName": "SerialNo",
+          "dataType": "STRING",
+          "keyCode": "12",
+          "required": false,
+          "sortNo": 50
+        }
+      ]
+    },
+    {
+      "ruleId": null,
+      "ruleCode": "WXPDA_STEEL_BATCH_NO",
+      "ruleName": "WXPDA鋼印批次號",
+      "labelType": "WXPDAStampBatchScan",
+      "customerId": null,
+      "parseType": "REGEX",
+      "separator": "",
+      "keySeparator": "",
+      "version": 1,
+      "enabled": true,
+      "remark": "鋼印批次號使用 yyyyMMdd 八位日期格式，例如 20260630",
+      "matchRegex": "^(?<SteelBatchNo>[0-9]{8})$",
+      "fields": [
+        {
+          "fieldName": "SteelBatchNo",
+          "dataType": "DATE",
+          "keyCode": "DATE",
+          "required": true,
+          "sortNo": 10
+        }
+      ]
+    }
+  ]
+}
