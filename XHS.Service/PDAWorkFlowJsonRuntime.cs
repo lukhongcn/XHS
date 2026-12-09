@@ -59,14 +59,12 @@ namespace XHS.service
             PdaProfileDefinition profile = LoadJson<PdaProfileDefinition>(catalogItem.File);
             ValidateProfileIdentity(catalogItem, profile);
 
-            PdaOperatorRegistry registry = LoadOperatorRegistry();
-            ValidateProfile(profile, registry);
+            ValidateProfile(profile);
 
             return new PdaWorkFlowDefinition
             {
                 Catalog = catalogItem,
-                Profile = profile,
-                Operators = registry
+                Profile = profile
             };
         }
 
@@ -93,7 +91,7 @@ namespace XHS.service
             PdaWorkFlowDefinition definition,
             string actionCode)
         {
-            if (definition == null || definition.Profile == null || definition.Operators == null)
+            if (definition == null || definition.Profile == null)
             {
                 throw new PdaWorkFlowConfigurationException("PDA 工作流配置未加载。");
             }
@@ -110,12 +108,6 @@ namespace XHS.service
                 throw new PdaWorkFlowActionException("当前 Profile 不允许动作：" + (actionCode ?? string.Empty));
             }
 
-            if (string.IsNullOrWhiteSpace(action.OperatorId))
-            {
-                throw new PdaWorkFlowActionException("动作没有绑定算子：" + action.Code);
-            }
-
-            definition.Operators.Resolve(action.OperatorId);
             return action;
         }
 
@@ -135,9 +127,7 @@ namespace XHS.service
             }
         }
 
-        private static void ValidateProfile(
-            PdaProfileDefinition profile,
-            PdaOperatorRegistry registry)
+        private static void ValidateProfile(PdaProfileDefinition profile)
         {
             if (string.IsNullOrWhiteSpace(profile.PageTitle))
             {
@@ -152,32 +142,10 @@ namespace XHS.service
                     "Profile 必须同时配置 read 和 write 权限：" + profile.ProfileId);
             }
 
-            if (profile.Ui == null || profile.Ui.ActionDialog == null
-                || profile.Ui.ActionDialog.Actions == null
-                || profile.Ui.ActionDialog.Actions.Count == 0)
+            if (profile.Ui == null || profile.Ui.ProcessGrid == null)
             {
                 throw new PdaWorkFlowConfigurationException(
-                    "Profile 没有配置动作：" + profile.ProfileId);
-            }
-
-            HashSet<string> actionCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (PdaActionDefinition action in profile.Ui.ActionDialog.Actions)
-            {
-                if (action == null || string.IsNullOrWhiteSpace(action.Code)
-                    || string.IsNullOrWhiteSpace(action.Text)
-                    || string.IsNullOrWhiteSpace(action.OperatorId))
-                {
-                    throw new PdaWorkFlowConfigurationException(
-                        "Profile 存在不完整的动作定义：" + profile.ProfileId);
-                }
-
-                if (!actionCodes.Add(action.Code))
-                {
-                    throw new PdaWorkFlowConfigurationException(
-                        "Profile 存在重复动作代码：" + action.Code);
-                }
-
-                registry.Resolve(action.OperatorId);
+                    "Profile 没有配置工序 GridView：" + profile.ProfileId);
             }
         }
 
@@ -305,6 +273,7 @@ namespace XHS.service
         public const string PassExecute = "partprocess.pass.execute";
         public const string RecheckExecute = "partprocess.recheck.execute";
         public const string ScrapExecute = "partprocess.scrap.execute";
+        public const string PackExecute = "partprocess.pack.execute";
 
         private static readonly HashSet<string> SupportedIds = new HashSet<string>(
             new[]
@@ -313,7 +282,8 @@ namespace XHS.service
                 SnapshotRead,
                 PassExecute,
                 RecheckExecute,
-                ScrapExecute
+                ScrapExecute,
+                PackExecute
             },
             StringComparer.OrdinalIgnoreCase);
 
@@ -351,7 +321,16 @@ namespace XHS.service
         public string ProfileId { get; set; }
         public string PageTitle { get; set; }
         public PdaPermissionDefinition Permission { get; set; }
+        public PdaQueryDefinition Query { get; set; }
+        public Dictionary<string, string> CustomerMap { get; set; }
         public PdaUiDefinition Ui { get; set; }
+    }
+
+    [Serializable]
+    public sealed class PdaQueryDefinition
+    {
+        public string ProcessId { get; set; }
+        public string StatusId { get; set; }
     }
 
     [Serializable]
@@ -364,7 +343,24 @@ namespace XHS.service
     [Serializable]
     public sealed class PdaUiDefinition
     {
+        public PdaProcessGridDefinition ProcessGrid { get; set; }
         public PdaActionDialogDefinition ActionDialog { get; set; }
+    }
+
+    [Serializable]
+    public sealed class PdaProcessGridDefinition
+    {
+        public string Source { get; set; }
+        public List<PdaGridColumnDefinition> Columns { get; set; }
+    }
+
+    [Serializable]
+    public sealed class PdaGridColumnDefinition
+    {
+        public string Field { get; set; }
+        public string Title { get; set; }
+        public bool Visible { get; set; } = true;
+        public string Type { get; set; }
     }
 
     [Serializable]
@@ -379,6 +375,8 @@ namespace XHS.service
     {
         public string Code { get; set; }
         public string Text { get; set; }
+        public string Color { get; set; }
+        public string TextColor { get; set; }
         public string OperatorId { get; set; }
         public string TargetStatusId { get; set; }
         public List<string> Requires { get; set; }

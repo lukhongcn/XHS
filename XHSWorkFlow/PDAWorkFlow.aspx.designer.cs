@@ -13,19 +13,13 @@ namespace ModuleWorkFlow
         protected global::System.Web.UI.WebControls.Label labScanState;
         protected global::System.Web.UI.WebControls.TextBox txtQRCode;
         protected global::System.Web.UI.WebControls.Label labMessage;
-        protected global::System.Web.UI.WebControls.Label labPartNoId;
-        protected global::System.Web.UI.WebControls.Label labModuleId;
-        protected global::System.Web.UI.WebControls.Label labProcessId;
-        protected global::System.Web.UI.WebControls.Label labStatusId;
         protected global::System.Web.UI.WebControls.GridView gvPartProcesses;
         protected global::System.Web.UI.WebControls.Panel pnlActionModal;
-        protected global::System.Web.UI.WebControls.Label labActionTitle;
-        protected global::System.Web.UI.WebControls.Label labActionInfo;
-        protected global::System.Web.UI.WebControls.Label labScrapReasonTitle;
-        protected global::System.Web.UI.WebControls.TextBox txtScrapReason;
-        protected global::System.Web.UI.WebControls.Repeater repActions;
-        protected global::System.Web.UI.WebControls.Button btnActionCancel;
+        protected global::System.Web.UI.WebControls.Label labModalMessage;
+        protected global::System.Web.UI.WebControls.GridView gvActions;
+        protected global::System.Web.UI.WebControls.Button btnCloseModal;
         protected global::System.Web.UI.WebControls.HiddenField hidPartNoId;
         protected global::System.Web.UI.WebControls.HiddenField hidPartProcessId;
+        protected global::System.Web.UI.WebControls.HiddenField hidScannedCode;
     }
 }

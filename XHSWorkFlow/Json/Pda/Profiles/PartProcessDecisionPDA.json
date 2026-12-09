@@ -1,9 +1,17 @@
-﻿{
+{
   "profileId": "PART_PROCESS_DECISION",
   "pageTitle": "工序质量判定 PDA",
   "permission": {
     "read": "PQUERY",
     "write": "PEDIT"
+  },
+  "query": {
+    "processId": "QMJCPD",
+    "statusId": "Ready"
+  },
+  "customerMap": {
+    "SQSD": "上汽时代",
+    "XWD": "欣旺达"
   },
   "ui": {
     "scanInput": {
@@ -14,33 +22,35 @@
     "processGrid": {
       "source": "view.readyPartProcesses",
       "columns": [
-        { "field": "PartNo_Id", "title": "零件号" },
-        { "field": "ProcessId", "title": "工序" },
-        { "field": "ProcessOrder", "title": "工序顺序" },
-        { "field": "StatusId", "title": "状态" }
-      ]
-    },
-    "actionDialog": {
-      "title": "请选择处理动作",
-      "actions": [
         {
-          "code": "PASS",
-          "text": "通过",
-          "operatorId": "partprocess.pass.execute",
-          "targetStatusId": "Implementation"
+          "field": "RowNumber",
+          "title": "序号",
+          "type": "index"
         },
         {
-          "code": "RECHECK",
-          "text": "重新检查",
-          "operatorId": "partprocess.recheck.execute",
-          "targetStatusId": "Ready"
+          "field": "Customer",
+          "title": "客户"
         },
         {
-          "code": "SCRAP",
-          "text": "报废",
-          "operatorId": "partprocess.scrap.execute",
-          "targetStatusId": "Rejected",
-          "requires": [ "scrapReason" ]
+          "field": "PartNo_Id",
+          "title": "零件编号"
+        },
+        {
+          "field": "ScannedCode",
+          "title": "零件编码"
+        },
+        {
+          "field": "ReplaceQRCode",
+          "title": "替换QRCode"
+        },
+        {
+          "field": "ProcessNo",
+          "title": "ProcessNo",
+          "visible": false
+        },
+        {
+          "field": "ActionText",
+          "title": "操作"
         }
       ]
     }

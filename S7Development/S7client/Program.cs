@@ -1,7 +1,6 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
-using S7.Net;
 using System.Windows.Forms;
 
 internal static class Program
@@ -37,22 +36,23 @@ internal static class Program
         var timer = Stopwatch.StartNew();
         try
         {
-            using (var plc = new Plc(CpuType.S71200, ip, 0, 1))
+            var target = new PlcConfig { Ip = ip, Rack = 0, Slot = 1 };
+            var settings = new S7CommunicationConfig();
+            using (var manager = new S7ConnectionManager(target, settings, message => Console.WriteLine(message)))
             {
-                plc.Open();
-                var s7Help = new S7Help();
-                Console.WriteLine("CONNECT ip={0} status={1}", ip, plc.IsConnected ? "OK" : "FAILED");
-                byte[] actual = s7Help.ReadBlock(plc, db, offset, length);
+                manager.Start();
+                manager.Connect();
+                Console.WriteLine("CONNECT ip={0} status={1}", ip, manager.IsConnected ? "OK" : "FAILED");
+                byte[] actual = manager.ReadBlock(db, offset, length);
                 if (!readOnly)
                 {
-                    s7Help.WriteBlock(plc, db, offset, expected);
-                    actual = s7Help.ReadBlock(plc, db, offset, length);
+                    manager.WriteBlock(db, offset, expected);
+                    actual = manager.ReadBlock(db, offset, length);
                     Console.WriteLine("WRITE db={0} offset={1} length={2} hex={3}", db, offset, length, ToHex(expected));
                 }
                 Console.WriteLine("READ  db={0} offset={1} length={2} hex={3}", db, offset, length, ToHex(actual));
                 if (!readOnly && !expected.SequenceEqual(actual)) throw new InvalidOperationException("Read-back bytes differ from written bytes.");
                 Console.WriteLine("VERIFY SUCCESS elapsedMs={0}", timer.ElapsedMilliseconds);
-                plc.Close();
             }
         }
         catch (Exception ex)
@@ -64,30 +64,32 @@ internal static class Program
 
     private static void RunConfigured(string configPath, bool monitor, bool popup)
     {
-        var s7Help = new S7Help();
-        Action<string> output = message => Console.WriteLine(message);
-        Action<string> fault = message =>
+        using (var s7Help = new S7Help())
         {
-            Console.Error.WriteLine(message);
-            if (popup) MessageBox.Show(message, "MES 通讯报警", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        };
-
-        if (!monitor)
-        {
-            s7Help.CheckHeartbeats(configPath, output, fault);
-            return;
-        }
-
-        s7Help.StartHeartbeatMonitor(configPath, output, fault);
-        using (var stopEvent = new System.Threading.ManualResetEventSlim(false))
-        {
-            ConsoleCancelEventHandler cancelHandler = (sender, e) => { e.Cancel = true; stopEvent.Set(); };
-            Console.CancelKeyPress += cancelHandler;
-            try { stopEvent.Wait(); }
-            finally
+            Action<string> output = message => Console.WriteLine(message);
+            Action<string> fault = message =>
             {
-                Console.CancelKeyPress -= cancelHandler;
-                s7Help.StopHeartbeatMonitor();
+                Console.Error.WriteLine(message);
+                if (popup) Console.Error.WriteLine("NON_BLOCKING_ALERT --popup requested; no modal dialog was shown.");
+            };
+
+            if (!monitor)
+            {
+                s7Help.CheckHeartbeats(configPath, output, fault);
+                return;
+            }
+
+            s7Help.StartHeartbeatMonitor(configPath, output, fault);
+            using (var stopEvent = new System.Threading.ManualResetEventSlim(false))
+            {
+                ConsoleCancelEventHandler cancelHandler = (sender, e) => { e.Cancel = true; stopEvent.Set(); };
+                Console.CancelKeyPress += cancelHandler;
+                try { stopEvent.Wait(); }
+                finally
+                {
+                    Console.CancelKeyPress -= cancelHandler;
+                    s7Help.StopHeartbeatMonitor();
+                }
             }
         }
     }

@@ -31,8 +31,7 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="ModuleWorkFlow.Model, Version=1.0.9622.26681, Culture=neutral, processorArchitecture=MSIL">
-      <SpecificVersion>False</SpecificVersion>
+    <Reference Include="ModuleWorkFlow.Model">
       <HintPath>..\XHSWorkFlow\bin\ModuleWorkFlow.Model.dll</HintPath>
     </Reference>
     <Reference Include="System" />
@@ -52,8 +51,8 @@
     <Compile Include="PackingScanRecord.cs" />
     <Compile Include="PackingUnboundScanRecord.cs" />
     <Compile Include="PartMaster.cs" />
-    <Compile Include="PLCResult.cs" />
     <Compile Include="XHSPartPartProcess.cs" />
+    <Compile Include="PLCResult.cs" />
     <Compile Include="PrintRecord.cs" />
     <Compile Include="ReprintReason.cs" />
     <Compile Include="LabelCodeRuleField.cs" />

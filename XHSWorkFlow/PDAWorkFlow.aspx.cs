@@ -3,10 +3,8 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
-using XHS.Model;
 using XHS.service;
 
 namespace ModuleWorkFlow
@@ -16,15 +14,81 @@ namespace ModuleWorkFlow
     /// </summary>
     public partial class PDAWorkFlow : Page
     {
-        private const string ProcessId = "QMZCPD";
+        private const string DefaultProcessId = "QMJCPD";
         private const string ReadyStatusId = "Ready";
+        private const string DefaultProfileId = "PART_PROCESS_DECISION";
         private readonly PdaWorkFlowJsonRuntime runtime = new PdaWorkFlowJsonRuntime();
+        private readonly PageEventAdapter pageEventAdapter = new PageEventAdapter();
         private PdaWorkFlowDefinition definition;
+        private PageJsonDefinition pageDefinition;
+        private ActionDispatcher actionDispatcher;
         private string configurationError;
+
+        private sealed class ActionButtonRow
+        {
+            public string Text { get; set; }
+            public string Code { get; set; }
+            public string Color { get; set; }
+            public string TextColor { get; set; }
+        }
+
+        private ActionDispatcher Dispatcher
+        {
+            get
+            {
+                if (actionDispatcher == null)
+                {
+                    actionDispatcher = new ActionDispatcher(new ApiConfigurationLoader());
+                }
+
+                return actionDispatcher;
+            }
+        }
+
+        private string ConfiguredProcessId
+        {
+            get
+            {
+                return Definition != null && Definition.Profile.Query != null
+                    && !string.IsNullOrWhiteSpace(Definition.Profile.Query.ProcessId)
+                    ? Definition.Profile.Query.ProcessId.Trim()
+                    : DefaultProcessId;
+            }
+        }
+
+        private string ConfiguredStatusId
+        {
+            get
+            {
+                return Definition != null && Definition.Profile.Query != null
+                    && !string.IsNullOrWhiteSpace(Definition.Profile.Query.StatusId)
+                    ? Definition.Profile.Query.StatusId.Trim()
+                    : ReadyStatusId;
+            }
+        }
 
         private string ProfileId
         {
-            get { return Convert.ToString(Request.QueryString["profile"]).Trim(); }
+            get
+            {
+                string profile = Request == null || Request.QueryString == null
+                    ? string.Empty
+                    : Request.QueryString["profile"];
+                profile = (profile ?? string.Empty).Trim();
+                return profile.Length > 0 ? profile : DefaultProfileId;
+            }
+        }
+
+        private string BindingName
+        {
+            get
+            {
+                string bindingName = Request == null || Request.QueryString == null
+                    ? string.Empty
+                    : Request.QueryString["binding"];
+                bindingName = (bindingName ?? string.Empty).Trim();
+                return bindingName.Length > 0 ? bindingName : ProfileId;
+            }
         }
 
         private PdaWorkFlowDefinition Definition
@@ -44,6 +108,18 @@ namespace ModuleWorkFlow
                 }
 
                 return definition;
+            }
+        }
+
+        private PageJsonDefinition PageDefinition
+        {
+            get
+            {
+                if (pageDefinition == null)
+                {
+                    pageDefinition = new PageConfigurationLoader().Load();
+                }
+                return pageDefinition;
             }
         }
 
@@ -79,267 +155,263 @@ namespace ModuleWorkFlow
                 return;
             }
 
-            if (!IsPdaPermissionAllowed())
+            try
             {
+                ActionDispatcher dispatcher = Dispatcher;
+                dispatcher.EnsureBindingName(BindingName);
+                foreach (PageActionDefinition action in PageDefinition.Actions)
+                {
+                    dispatcher.EnsureAction(BindingName, action.Binding);
+                }
+            }
+            catch (ApiConfigurationException ex)
+            {
+                ShowMessage("PDA API 配置错误：" + ex.Message, false);
+                txtQRCode.Enabled = false;
                 return;
             }
 
+            if (!IsPdaPermissionAllowed()) return;
+
+            ConfigureGridColumns();
+            BindActions();
+
             if (!IsPostBack)
             {
-                BindActions();
                 ClearCurrent();
                 ShowMessage("请扫描 QRCode。", true);
-            }
-            else
-            {
-                BindActions();
             }
         }
 
         protected void txtQRCode_TextChanged(object sender, EventArgs e)
         {
-            if (!IsPdaPermissionAllowed()) return;
-
-            string rawCode = NormalizeScan(txtQRCode.Text);
-            txtQRCode.Text = string.Empty;
-            ClearCurrent();
-
-            if (rawCode.Length == 0)
-            {
-                ShowMessage("请扫描 QRCode。", false);
-                return;
-            }
-
-            try
-            {
-                // 当前 QRCode 约定为 partno_id；如果后续二维码有专用格式，只需替换此算子。
-                string partNoId = ResolvePartNoId(rawCode);
-                List<XHSPartPartProcessInfo> processes =
-                    new XHS.BLL.XHSPartPartProcess()
-                        .GetPartProcessesByPartNoIdAndProcessIdAndStatusId(
-                            partNoId,
-                            ProcessId,
-                            ReadyStatusId);
-
-                if (processes == null || processes.Count == 0)
-                {
-                    ShowMessage("未找到可处理的 QMZCPD Ready 工序。", false);
-                    return;
-                }
-
-                BindProcesses(processes);
-                if (processes.Count != 1)
-                {
-                    ShowMessage("同一个 QRCode 匹配到多条待判工序，请联系管理员确认。", false);
-                    return;
-                }
-
-                XHSPartPartProcessInfo process = processes[0];
-                hidPartNoId.Value = process.PartNo_Id ?? partNoId;
-                hidPartProcessId.Value = process.Id.HasValue ? process.Id.Value.ToString() : string.Empty;
-                SetCurrentLabels(process);
-                labScanState.Text = "已找到待判工序，请选择动作";
-                labActionInfo.Text = "零件：" + process.PartNo_Id + "，工序：" + process.ProcessId + "，状态：" + process.StatusId;
-                pnlActionModal.Visible = true;
-                ShowMessage("已找到待判工序。", true);
-            }
-            catch (Exception ex)
-            {
-                Utility.Log.WriteLog("PDAWorkFlow.log", "扫描处理异常：" + ex);
-                ShowMessage("扫描处理失败，请联系管理员。", false);
-            }
+            ExecuteConfiguredEvent(sender, "txtQRCode.TextChanged", string.Empty, null);
         }
 
-        protected void repActions_ItemCommand(object source, RepeaterCommandEventArgs e)
+        protected void ActionButton_Click(object sender, EventArgs e)
         {
-            if (!IsPdaPermissionAllowed() || Definition == null) return;
+            if (Definition == null) return;
 
-            if (!HasPermission(Definition.Profile.Permission.Write))
+            Button actionButton = sender as Button;
+            string actionCode = actionButton == null
+                ? string.Empty
+                : Convert.ToString(actionButton.CommandName).Trim();
+            if (actionCode.Length == 0 && actionButton != null)
             {
-                ShowMessage("没有执行 PDA 动作的权限。", false);
-                return;
+                actionCode = Convert.ToString(actionButton.CommandArgument).Trim();
             }
-
-            string actionCode = Convert.ToString(e.CommandArgument).Trim();
+            if (actionCode.Length == 0) return;
             try
             {
-                PdaActionDefinition action = runtime.ValidateAction(Definition, actionCode);
-                if (string.IsNullOrWhiteSpace(action.TargetStatusId))
+                PageActionDefinition action = PageDefinition.Actions.FirstOrDefault(item =>
+                    item != null && string.Equals(item.Code, actionCode, StringComparison.OrdinalIgnoreCase));
+                if (action == null)
                 {
-                    ShowMessage("动作没有配置目标状态，未执行更新。", false);
-                    return;
+                    throw new ApiExecutionException("当前页面不允许动作：" + actionCode);
                 }
-
-                if (Requires(action, "scrapReason") && string.IsNullOrWhiteSpace(txtScrapReason.Text))
-                {
-                    pnlActionModal.Visible = true;
-                    ShowMessage("报废时必须填写报废原因。", false);
-                    txtScrapReason.Focus();
-                    return;
-                }
-
-                XHSPartPartProcessInfo current = LoadCurrentReadyProcess();
-                if (current == null)
-                {
-                    pnlActionModal.Visible = false;
-                    ShowMessage("当前工序状态已经改变，请重新扫描。", false);
-                    return;
-                }
-
-                int affectedRows = UpdateByExistingSource(current, action, actionCode);
-                if (affectedRows <= 0)
-                {
-                    pnlActionModal.Visible = false;
-                    ShowMessage("没有更新到工序记录，可能已被其他人处理，请重新扫描。", false);
-                    return;
-                }
-
-                pnlActionModal.Visible = false;
-                txtScrapReason.Text = string.Empty;
-                RebindAfterAction(current.PartNo_Id);
-                ShowMessage("动作“" + action.Text + "”处理成功。", true);
-            }
-            catch (PdaWorkFlowActionException ex)
-            {
-                ShowMessage(ex.Message, false);
+                ExecuteConfiguredEvent(sender, "ActionButton.Click", actionCode, action);
             }
             catch (Exception ex)
             {
                 Utility.Log.WriteLog("PDAWorkFlow.log", "动作处理异常：" + ex);
-                ShowMessage("动作处理失败，请联系管理员。", false);
+                ShowActionModalMessage("动作处理失败，请联系管理员。");
             }
         }
 
-        protected void btnActionCancel_Click(object sender, EventArgs e)
+        protected void btnCloseModal_Click(object sender, EventArgs e)
         {
-            if (!IsPdaPermissionAllowed()) return;
-            pnlActionModal.Visible = false;
-            txtScrapReason.Text = string.Empty;
-            ShowMessage("已取消动作，请重新扫描。", true);
-            FocusScan();
+            ExecuteConfiguredEvent(sender, "btnCloseModal.Click", string.Empty, null);
         }
 
-        private int UpdateByExistingSource(
-            XHSPartPartProcessInfo current,
-            PdaActionDefinition action,
-            string actionCode)
+        private void ExecuteConfiguredEvent(
+            object sender,
+            string eventName,
+            string commandName,
+            object actionMetadata)
         {
-            if (!current.ProcessNo.HasValue || !current.ProcessOrder.HasValue)
+            PageEventExecutionOptions options = new PageEventExecutionOptions
             {
-                throw new InvalidOperationException("当前工序缺少 processno 或 processorder，不能更新。");
-            }
-
-            List<ModuleWorkFlow.Model.PartPartProcessInfo> existingProcesses =
-                new ModuleWorkFlow.BLL.PartPartProcess().getListPartProcessInfo(
-                    current.ModuleId,
-                    current.PartNo_Id) ?? new List<ModuleWorkFlow.Model.PartPartProcessInfo>();
-
-            ModuleWorkFlow.Model.PartPartProcessInfo source = existingProcesses.FirstOrDefault(item =>
-                item != null
-                && item.ProcessNo == current.ProcessNo.Value
-                && string.Equals(item.PartNo_Id, current.PartNo_Id, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(item.ProcessId, ProcessId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(item.StatusId, ReadyStatusId, StringComparison.OrdinalIgnoreCase));
-
-            if (source == null)
-            {
-                throw new PdaWorkFlowActionException("动作执行前重新读取不到 Ready 工序，请重新扫描。");
-            }
-
-            source.StatusId = action.TargetStatusId.Trim();
-            if (string.Equals(actionCode, "SCRAP", StringComparison.OrdinalIgnoreCase))
-            {
-                source.IsUnnormal = 1;
-                source.ProcessComment = txtScrapReason.Text.Trim();
-            }
-
-            return ModuleWorkFlow.business.PartProcess.UpdatePartProcessFromModifyEdit(
-                new List<ModuleWorkFlow.Model.PartPartProcessInfo> { source });
+                Page = this,
+                Sender = sender,
+                EventName = eventName,
+                BindingName = BindingName,
+                CommandName = commandName,
+                ActionMetadata = actionMetadata,
+                Configuration = CreatePageConfiguration(),
+                Dispatcher = Dispatcher,
+                PermissionEvaluator = new DelegateApiPermissionEvaluator(HasPermission),
+                ErrorLogger = ex => Utility.Log.WriteLog(
+                    "PDAWorkFlow.log",
+                    eventName + " 执行异常：" + ex)
+            };
+            options.TrustedContext["userId"] = Convert.ToString(Session["userid"]);
+            options.TrustedContext["menuId"] = Definition.Catalog.MenuId;
+            options.TrustedContext["profileId"] = Definition.Profile.ProfileId;
+            pageEventAdapter.Execute(options);
         }
 
-        private XHSPartPartProcessInfo LoadCurrentReadyProcess()
+        private IDictionary<string, object> CreatePageConfiguration()
         {
-            string partNoId = (hidPartNoId.Value ?? string.Empty).Trim();
-            if (partNoId.Length == 0) return null;
-
-            List<XHSPartPartProcessInfo> processes =
-                new XHS.BLL.XHSPartPartProcess()
-                    .GetPartProcessesByPartNoIdAndProcessIdAndStatusId(
-                        partNoId,
-                        ProcessId,
-                        ReadyStatusId);
-            if (processes == null || processes.Count != 1) return null;
-
-            string expectedId = hidPartProcessId.Value.Trim();
-            if (expectedId.Length > 0 && (!processes[0].Id.HasValue || processes[0].Id.Value.ToString() != expectedId))
+            return new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
             {
-                return null;
-            }
-
-            return processes[0];
-        }
-
-        private void RebindAfterAction(string partNoId)
-        {
-            List<XHSPartPartProcessInfo> processes =
-                new XHS.BLL.XHSPartPartProcess().GetPartProcessesByPartNoId(partNoId)
-                ?? new List<XHSPartPartProcessInfo>();
-            BindProcesses(processes);
-            hidPartNoId.Value = string.Empty;
-            hidPartProcessId.Value = string.Empty;
-            SetCurrentLabels(null);
-            labScanState.Text = "动作完成，请扫描下一个 QRCode";
-            FocusScan();
+                { "processId", ConfiguredProcessId },
+                { "readyStatus", ConfiguredStatusId },
+                { "actions", PageDefinition.Actions },
+                { "customerMap", Definition.Profile.CustomerMap
+                    ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) }
+            };
         }
 
         private void BindActions()
         {
-            if (Definition == null || Definition.Profile.Ui == null || Definition.Profile.Ui.ActionDialog == null)
+            PageControlDefinition actionGrid = PageDefinition.Modals.Values
+                .Where(modal => modal != null && modal.Controls != null)
+                .SelectMany(modal => modal.Controls)
+                .FirstOrDefault(control => control != null
+                    && string.Equals(control.Id, gvActions.ID, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(control.Type, "GridView", StringComparison.OrdinalIgnoreCase));
+            if (actionGrid == null)
             {
-                repActions.DataSource = null;
+                gvActions.DataSource = null;
             }
             else
             {
-                repActions.DataSource = Definition.Profile.Ui.ActionDialog.Actions;
+                PageControlColumnDefinition buttonColumn = actionGrid.Columns.First(column =>
+                    column != null && string.Equals(
+                        column.Type, "Button", StringComparison.OrdinalIgnoreCase));
+                IDictionary<string, object> configuration = CreatePageConfiguration();
+                object configuredSource = new ExpressionResolver().Resolve(
+                    actionGrid.DataSource,
+                    new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
+                    {
+                        { "config", configuration }
+                    });
+                IEnumerable sourceRows = configuredSource as IEnumerable;
+                if (sourceRows == null || configuredSource is string)
+                {
+                    throw new ApiConfigurationException(
+                        "Page.json 的 GridView dataSource 不是集合：" + actionGrid.Id);
+                }
+
+                List<ActionButtonRow> rows = new List<ActionButtonRow>();
+                foreach (object sourceRow in sourceRows)
+                {
+                    rows.Add(new ActionButtonRow
+                    {
+                        Text = Convert.ToString(ReadConfiguredMember(
+                            sourceRow, buttonColumn.TextField)),
+                        Code = Convert.ToString(ReadConfiguredMember(
+                            sourceRow, buttonColumn.CommandField)),
+                        Color = Convert.ToString(ReadConfiguredMember(
+                            sourceRow, buttonColumn.BackgroundColorField)),
+                        TextColor = Convert.ToString(ReadConfiguredMember(
+                            sourceRow, buttonColumn.TextColorField))
+                    });
+                }
+                gvActions.DataSource = rows;
             }
 
-            repActions.DataBind();
-            if (Definition != null && Definition.Profile.Ui != null && Definition.Profile.Ui.ActionDialog != null)
+            gvActions.DataBind();
+        }
+
+        private static object ReadConfiguredMember(object source, string memberName)
+        {
+            if (source == null || string.IsNullOrWhiteSpace(memberName)) return string.Empty;
+            IDictionary<string, object> dictionary = source as IDictionary<string, object>;
+            if (dictionary != null)
             {
-                labActionTitle.Text = Definition.Profile.Ui.ActionDialog.Title;
+                object value;
+                return dictionary.TryGetValue(memberName, out value) ? value : string.Empty;
+            }
+
+            PropertyInfo property = source.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                .FirstOrDefault(item => item.CanRead && string.Equals(
+                    item.Name, memberName, StringComparison.OrdinalIgnoreCase));
+            if (property == null)
+            {
+                throw new ApiConfigurationException(
+                    "Page.json 配置的数据字段不存在：" + source.GetType().FullName + "." + memberName);
+            }
+            return property.GetValue(source, null);
+        }
+
+        private void ConfigureGridColumns()
+        {
+            gvPartProcesses.Columns.Clear();
+            IList<PdaGridColumnDefinition> columns = Definition != null
+                && Definition.Profile.Ui != null
+                && Definition.Profile.Ui.ProcessGrid != null
+                ? Definition.Profile.Ui.ProcessGrid.Columns
+                : null;
+
+            if (columns == null) return;
+
+            foreach (PdaGridColumnDefinition column in columns)
+            {
+                if (column == null || string.IsNullOrWhiteSpace(column.Field)) continue;
+                if (string.Equals(column.Type, "dropdown", StringComparison.OrdinalIgnoreCase))
+                {
+                    gvPartProcesses.Columns.Add(new TemplateField
+                    {
+                        HeaderText = column.Title,
+                        Visible = column.Visible,
+                        ItemTemplate = new ActionDropDownTemplate(this)
+                    });
+                }
+                else
+                {
+                    gvPartProcesses.Columns.Add(new BoundField
+                    {
+                        DataField = column.Field,
+                        HeaderText = column.Title,
+                        Visible = column.Visible
+                    });
+                }
             }
         }
 
-        private void BindProcesses(IList<XHSPartPartProcessInfo> processes)
+        private sealed class ActionDropDownTemplate : ITemplate
         {
-            gvPartProcesses.DataSource = processes;
-            gvPartProcesses.DataBind();
-        }
+            private readonly PDAWorkFlow owner;
 
-        private void SetCurrentLabels(XHSPartPartProcessInfo process)
-        {
-            labPartNoId.Text = process == null ? string.Empty : process.PartNo_Id;
-            labModuleId.Text = process == null ? string.Empty : process.ModuleId;
-            labProcessId.Text = process == null ? string.Empty : process.ProcessId;
-            labStatusId.Text = process == null ? string.Empty : process.StatusId;
+            public ActionDropDownTemplate(PDAWorkFlow owner)
+            {
+                this.owner = owner;
+            }
+
+            public void InstantiateIn(Control container)
+            {
+                DropDownList list = new DropDownList
+                {
+                    ID = "ddlGridAction",
+                    CssClass = "workflow-action-select"
+                };
+                if (owner.Definition != null
+                    && owner.Definition.Profile.Ui != null
+                    && owner.Definition.Profile.Ui.ActionDialog != null)
+                {
+                    list.DataSource = owner.Definition.Profile.Ui.ActionDialog.Actions;
+                    list.DataTextField = "Text";
+                    list.DataValueField = "Code";
+                    list.DataBind();
+                }
+
+                container.Controls.Add(list);
+            }
         }
 
         private void ClearCurrent()
         {
             hidPartNoId.Value = string.Empty;
             hidPartProcessId.Value = string.Empty;
-            SetCurrentLabels(null);
-            BindProcesses(new List<XHSPartPartProcessInfo>());
+            hidScannedCode.Value = string.Empty;
             pnlActionModal.Visible = false;
-            txtScrapReason.Text = string.Empty;
             labScanState.Text = "等待扫描 QRCode";
         }
 
         private bool IsPdaPermissionAllowed()
         {
-            return DefaultPDASub.IsPdaAccessAllowed(Context)
-                && Definition != null
-                && HasPermission(Definition.Profile.Permission.Read);
+            return Definition != null && HasPermission(Definition.Profile.Permission.Read);
         }
 
         private bool HasPermission(string privilegeName)
@@ -404,43 +476,23 @@ namespace ModuleWorkFlow
             Context.ApplicationInstance.CompleteRequest();
         }
 
-        private static string ResolvePartNoId(string rawCode)
-        {
-            return (rawCode ?? string.Empty).Trim();
-        }
-
-        private static bool Requires(PdaActionDefinition action, string requirement)
-        {
-            return action.Requires != null
-                && action.Requires.Any(item => string.Equals(item, requirement, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static string NormalizeScan(string value)
-        {
-            return (value ?? string.Empty).Replace("\r", string.Empty).Replace("\n", string.Empty).Trim();
-        }
-
         private void ShowMessage(string message, bool success)
         {
             labMessage.Text = message ?? string.Empty;
+            labMessage.Visible = true;
             labMessage.CssClass = success
                 ? "workflow-status workflow-ok"
                 : "workflow-status workflow-error";
         }
 
-        private void FocusScan()
+        private void ShowActionModalMessage(string message)
         {
-            if (Page == null) return;
-            ScriptManager scriptManager = ScriptManager.GetCurrent(Page);
-            if (scriptManager != null)
-            {
-                ScriptManager.RegisterStartupScript(
-                    this,
-                    GetType(),
-                    "focusWorkflowScan",
-                    "setTimeout(function(){var e=document.getElementById('" + txtQRCode.ClientID + "');if(e){e.focus();try{e.select()}catch(x){}}},40);",
-                    true);
-            }
+            gvActions.Visible = false;
+            labModalMessage.Text = message ?? string.Empty;
+            labModalMessage.Visible = true;
+            btnCloseModal.Visible = true;
+            pnlActionModal.Visible = true;
         }
+
     }
 }

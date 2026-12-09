@@ -44,6 +44,15 @@
       "signature": "UpdatePartProcessFromModifyEdit(List<PartPartProcessInfo> source)",
       "sourceContract": "System.Int32",
       "implementationStatus": "registered"
+    },
+    {
+      "operatorId": "partprocess.pack.execute",
+      "assemblyNamespace": "ModuleWorkFlow.business",
+      "className": "PartProcess",
+      "methodName": "UpdatePartProcessFromModifyEdit",
+      "signature": "UpdatePartProcessFromModifyEdit(List<PartPartProcessInfo> source)",
+      "sourceContract": "System.Int32",
+      "implementationStatus": "registered"
     }
   ]
 }
