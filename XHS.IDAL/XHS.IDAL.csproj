@@ -31,6 +31,12 @@
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="Model">
+      <HintPath>..\XHSWorkFlow\bin\Model.dll</HintPath>
+    </Reference>
+    <Reference Include="ModuleWorkFlow.Model">
+      <HintPath>..\XHSWorkFlow\bin\ModuleWorkFlow.Model.dll</HintPath>
+    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -48,6 +54,7 @@
     <Compile Include="IPackingScanRecord.cs" />
     <Compile Include="IPackingUnboundScanRecord.cs" />
     <Compile Include="IPartMaster.cs" />
+    <Compile Include="IPLCResult.cs" />
     <Compile Include="IXHSPartPartProcess.cs" />
     <Compile Include="IPrintRecord.cs" />
     <Compile Include="IReprintReason.cs" />

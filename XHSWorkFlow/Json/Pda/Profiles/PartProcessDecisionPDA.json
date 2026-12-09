@@ -1,0 +1,48 @@
+﻿{
+  "profileId": "PART_PROCESS_DECISION",
+  "pageTitle": "工序质量判定 PDA",
+  "permission": {
+    "read": "PQUERY",
+    "write": "PEDIT"
+  },
+  "ui": {
+    "scanInput": {
+      "id": "txtQRCode",
+      "title": "扫描 QRCode",
+      "command": "SCAN"
+    },
+    "processGrid": {
+      "source": "view.readyPartProcesses",
+      "columns": [
+        { "field": "PartNo_Id", "title": "零件号" },
+        { "field": "ProcessId", "title": "工序" },
+        { "field": "ProcessOrder", "title": "工序顺序" },
+        { "field": "StatusId", "title": "状态" }
+      ]
+    },
+    "actionDialog": {
+      "title": "请选择处理动作",
+      "actions": [
+        {
+          "code": "PASS",
+          "text": "通过",
+          "operatorId": "partprocess.pass.execute",
+          "targetStatusId": "Implementation"
+        },
+        {
+          "code": "RECHECK",
+          "text": "重新检查",
+          "operatorId": "partprocess.recheck.execute",
+          "targetStatusId": "Ready"
+        },
+        {
+          "code": "SCRAP",
+          "text": "报废",
+          "operatorId": "partprocess.scrap.execute",
+          "targetStatusId": "Rejected",
+          "requires": [ "scrapReason" ]
+        }
+      ]
+    }
+  }
+}

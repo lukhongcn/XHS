@@ -494,9 +494,7 @@ namespace Utility
 		/// <returns></returns>
 		public static string ReadConnectionStr()
 		{
-			//MYD070313
-			//return "server=.;database=ModuleWorkFlow;uid=workflow;pwd=workflow";	
-			return System.Configuration.ConfigurationSettings.AppSettings["MsSQLConnString"];
+			return BarcodeDesignerConnectionStringUtil.GetConnectionString();
 	
 		}
 
@@ -506,9 +504,7 @@ namespace Utility
 		/// <returns></returns>
 		public static string WriteConnectionStr()
 		{
-			////MYD070313
-			//return "server=.;database=ModuleWorkFlow;uid=workflow;pwd=workflow";
-			return System.Configuration.ConfigurationSettings.AppSettings["MsSQLConnString"];
+			return BarcodeDesignerConnectionStringUtil.GetConnectionString();
 
 		}
 

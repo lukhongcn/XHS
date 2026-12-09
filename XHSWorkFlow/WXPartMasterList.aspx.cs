@@ -1,0 +1,141 @@
+using BLL;
+using ModuleWorkFlow.business;
+using ModuleWorkFlow.BLL;
+using System;
+using System.Collections.Generic;
+using System.Web;
+using System.Web.UI;
+using System.Web.UI.WebControls;
+using XHS.BLL;
+using XHS.Model;
+
+namespace ModuleWorkFlow
+{
+    /// <summary>
+    /// WX 压装衬套零件主数据列表页面。
+    /// </summary>
+    public partial class WXPartMasterList : Page
+    {
+        protected string menuname = "";
+        private const string MenuId = "E01";
+
+        protected override void OnInit(EventArgs e)
+        {
+            Load += Page_Load;
+            base.OnInit(e);
+        }
+
+        protected void Page_Load(object sender, EventArgs e)
+        {
+            var menuInfo = new PartTmenu().findbykey(MenuId);
+            menuname = menuInfo == null ? "WX压装衬套主数据" : menuInfo.Menuname;
+            if (Master is DefaultSub master)
+            {
+                master.Menuname = menuname;
+            }
+
+            if (Session["userid"] == null)
+            {
+                Response.Redirect("login.aspx");
+                return;
+            }
+            if (!ModuleWorkFlow.BLL.Private.checkPrivate(this, MenuId, "PQUERY"))
+            {
+                return;
+            }
+
+            if (!IsPostBack)
+            {
+                BindData();
+            }
+        }
+
+        protected void lnkbutton_search_Click(object sender, EventArgs e)
+        {
+            MainDataGrid.CurrentPageIndex = 0;
+            BindData();
+        }
+
+        protected void MainDataGrid_PageIndexChanged(object source, DataGridPageChangedEventArgs e)
+        {
+            MainDataGrid.CurrentPageIndex = e.NewPageIndex;
+            BindData();
+        }
+
+        protected string FormatMultiline(object value)
+        {
+            string text = Convert.ToString(value);
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return "-";
+            }
+
+            return EncodeMultiline(text);
+        }
+
+        protected string FormatBushingSuppliers(object value)
+        {
+            string remark = Convert.ToString(value);
+            const string marker = "衬套厂家=";
+            if (string.IsNullOrWhiteSpace(remark))
+            {
+                return "-";
+            }
+
+            int markerIndex = remark.IndexOf(marker, StringComparison.Ordinal);
+            if (markerIndex < 0)
+            {
+                return "-";
+            }
+
+            string suppliers = remark.Substring(markerIndex + marker.Length).Trim();
+            return string.IsNullOrWhiteSpace(suppliers) ? "-" : EncodeMultiline(suppliers);
+        }
+
+        protected string FormatRemark(object value)
+        {
+            string remark = Convert.ToString(value);
+            if (string.IsNullOrWhiteSpace(remark))
+            {
+                return "-";
+            }
+
+            const string marker = "衬套厂家=";
+            int markerIndex = remark.IndexOf(marker, StringComparison.Ordinal);
+            string generalRemark = markerIndex < 0
+                ? remark
+                : remark.Substring(0, markerIndex).TrimEnd(' ', ';', '；', '\r', '\n');
+            return string.IsNullOrWhiteSpace(generalRemark) ? "-" : EncodeMultiline(generalRemark);
+        }
+
+        private static string EncodeMultiline(string value)
+        {
+            string normalized = (value ?? string.Empty)
+                .Replace("\r\n", "\n")
+                .Replace("\r", "\n");
+            return HttpUtility.HtmlEncode(normalized).Replace("\n", "<br />");
+        }
+
+        private void BindData()
+        {
+            List<PartMasterInfo> partMasterInfos = new PartMaster().GetRootPartMastersByCustomerAbbr(
+                string.Empty,
+                TextBox_JHSPartNo.Text.Trim(),
+                TextBox_CustomerMaterialNo.Text.Trim());
+
+            MainDataGrid.DataKeyField = "PartMasterId";
+            MainDataGrid.DataSource = partMasterInfos;
+            MainDataGrid.DataBind();
+            Label_Message.Text = string.Format("共查询到 {0} 条根零件主数据。", partMasterInfos.Count);
+        }
+
+        private void ShowMessage(string message)
+        {
+            Label_Message.Text = message;
+            string script = string.Format(
+                "showMessageModal('{0}');",
+                HttpUtility.JavaScriptStringEncode(message ?? string.Empty));
+            ClientScript.RegisterStartupScript(GetType(), "WXPartMasterListMessage", script, true);
+        }
+    }
+}

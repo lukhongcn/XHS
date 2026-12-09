@@ -288,6 +288,7 @@ namespace BarcodeDesigner
             Control partNoControl;
             Control drawingVersionControl;
             Control batchNoControl;
+            Control partCategoryCodeControl;
             if (!fieldControls.TryGetValue("PartNo", out partNoControl))
             {
                 return;
@@ -295,6 +296,7 @@ namespace BarcodeDesigner
 
             fieldControls.TryGetValue("DrawingVersion", out drawingVersionControl);
             fieldControls.TryGetValue("BatchNo", out batchNoControl);
+            fieldControls.TryGetValue("PartCategoryCode", out partCategoryCodeControl);
 
             ComboBox partNoComboBox = partNoControl as ComboBox;
             string selectedPartNo = partNoComboBox == null
@@ -345,6 +347,13 @@ namespace BarcodeDesigner
                 batchNoControl.Text = string.IsNullOrWhiteSpace(batchNo)
                     ? "1"
                     : batchNo;
+            }
+
+            if (partCategoryCodeControl != null)
+            {
+                partCategoryCodeControl.Text = selectedPart == null
+                    ? string.Empty
+                    : (selectedPart.BatchNo ?? string.Empty).Trim();
             }
         }
 

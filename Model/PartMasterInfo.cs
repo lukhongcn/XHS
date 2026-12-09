@@ -37,5 +37,20 @@ namespace XHS.Model
         public string BatchNo { get; set; }
 
         public string StandardProcessName { get; set; }
+
+        /// <summary>
+        /// 父级零件号。为空表示树的根节点。
+        /// </summary>
+        public string ParentPartNo { get; set; }
+
+        /// <summary>
+        /// 当前零件在父级零件中的组成数量。
+        /// </summary>
+        public int? ComponentQuantity { get; set; }
+
+        /// <summary>
+        /// 组成件对应的 ERP 零件号。
+        /// </summary>
+        public string ErpPartNo { get; set; }
     }
 }

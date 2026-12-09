@@ -1,13 +1,10 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.Configuration;
 using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Windows.Forms;
-using ModuleWorkFlow.BLL;
-using ModuleWorkFlow.Model;
 
 namespace BarcodeDesigner
 {
@@ -20,6 +17,8 @@ namespace BarcodeDesigner
         private readonly Button loginButton = new Button();
         private readonly List<BarcodeCustomerProfile> customerProfiles;
         private readonly LoginSettingsStore loginSettingsStore = new LoginSettingsStore();
+        private readonly BarcodeDesignerLoginService loginService = new BarcodeDesignerLoginService();
+        private LoginSettings rememberedLoginSettings;
 
         public string LoginUserName { get; private set; }
         public BarcodeCustomerProfile SelectedCustomer { get; private set; }
@@ -52,6 +51,7 @@ namespace BarcodeDesigner
             customerComboBox.DropDownStyle = ComboBoxStyle.DropDownList;
             customerComboBox.DisplayMember = "CustomerName";
             customerComboBox.DataSource = customerProfiles;
+            customerComboBox.SelectedIndexChanged += CustomerComboBox_SelectedIndexChanged;
 
             Label userNameLabel = new Label { AutoSize = true, Text = "员工编号：", Location = new Point(42, 78) };
             userNameTextBox.Location = new Point(125, 74);
@@ -85,19 +85,58 @@ namespace BarcodeDesigner
 
         private void LoginForm_Shown(object sender, EventArgs e)
         {
-            LoginSettings settings = loginSettingsStore.Load();
-            userNameTextBox.Text = settings.UserName ?? string.Empty;
-            passwordTextBox.Text = loginSettingsStore.DecryptPassword(settings.EncryptedPassword);
+            rememberedLoginSettings = loginSettingsStore.Load();
 
-            if (!string.IsNullOrWhiteSpace(settings.CustomerAbbr))
+            if (!string.IsNullOrWhiteSpace(rememberedLoginSettings.LastCustomerAbbr))
             {
                 BarcodeCustomerProfile rememberedCustomer = customerProfiles.FirstOrDefault(
-                    item => string.Equals(item.CustomerAbbr, settings.CustomerAbbr, StringComparison.OrdinalIgnoreCase));
+                    item => string.Equals(
+                        item.CustomerAbbr,
+                        rememberedLoginSettings.LastCustomerAbbr,
+                        StringComparison.OrdinalIgnoreCase));
                 if (rememberedCustomer != null)
                 {
                     customerComboBox.SelectedItem = rememberedCustomer;
                 }
             }
+
+            LoadRememberedCredentialsForSelectedCustomer();
+        }
+
+        private void CustomerComboBox_SelectedIndexChanged(object sender, EventArgs e)
+        {
+            LoadRememberedCredentialsForSelectedCustomer();
+        }
+
+        private void LoadRememberedCredentialsForSelectedCustomer()
+        {
+            if (rememberedLoginSettings == null)
+            {
+                return;
+            }
+
+            BarcodeCustomerProfile selectedCustomer = customerComboBox.SelectedItem as BarcodeCustomerProfile;
+            LoginAccountSettings account = null;
+            if (selectedCustomer != null && rememberedLoginSettings.Accounts != null)
+            {
+                foreach (LoginAccountSettings item in rememberedLoginSettings.Accounts)
+                {
+                    if (item != null
+                        && string.Equals(
+                            (item.CustomerAbbr ?? string.Empty).Trim(),
+                            (selectedCustomer.CustomerAbbr ?? string.Empty).Trim(),
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        account = item;
+                        break;
+                    }
+                }
+            }
+
+            userNameTextBox.Text = account == null ? string.Empty : account.UserName ?? string.Empty;
+            passwordTextBox.Text = account == null
+                ? string.Empty
+                : loginSettingsStore.DecryptPassword(account.EncryptedPassword);
         }
 
         private void LoginButton_Click(object sender, EventArgs e)
@@ -135,58 +174,9 @@ namespace BarcodeDesigner
             Close();
         }
 
-        private static bool TryLogin(string userName, string password, string menuId, out string message)
+        private bool TryLogin(string userName, string password, string menuId, out string message)
         {
-            message = string.Empty;
-            if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrWhiteSpace(password))
-            {
-                message = "请输入员工编号和密码。";
-                return false;
-            }
-
-            UserInfo userInfo = new User().getUserInfoByusername(userName);
-            if (userInfo == null || !string.Equals(userInfo.Password ?? string.Empty, password, StringComparison.Ordinal))
-            {
-                message = "登录失败，员工编号或密码不正确。";
-                return false;
-            }
-
-            if (userInfo.IsResignation == 1)
-            {
-                message = "该账号已离职，禁止登录。";
-                return false;
-            }
-
-            if (userInfo.IsAdmin == 1 || HasAddPermission(userName, userInfo, menuId))
-            {
-                return true;
-            }
-
-            message = "当前账号没有权限。";
-            return false;
-        }
-
-        private static bool HasAddPermission(string userName, UserInfo userInfo, string menuId)
-        {
-            IList privileges = new Private().getPrivateByUserName(userName) as IList;
-            if ((privileges == null || privileges.Count == 0) && userInfo != null)
-            {
-                int departmentId;
-                if (int.TryParse(userInfo.DepartId, out departmentId))
-                {
-                    privileges = new PrivateDepartMent().getPrivateByDepartmentId(departmentId, userName) as IList;
-                }
-            }
-
-            if (privileges == null)
-            {
-                return false;
-            }
-
-            return privileges.Cast<object>()
-                .OfType<PrivateInfo>()
-                .Any(item => string.Equals((item.MENUID ?? string.Empty).Trim(), (menuId ?? string.Empty).Trim(), StringComparison.OrdinalIgnoreCase)
-                    && item.PADD > 0);
+            return loginService.TryLogin(userName, password, menuId, out message);
         }
     }
 }

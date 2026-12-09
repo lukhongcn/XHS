@@ -38,6 +38,21 @@ namespace XHS.BLL
             return dal.GetPartByCustomerAbbr(customerAbbr);
         }
 
+        public List<PartMasterInfo> GetRootPartMastersByCustomerAbbr(
+            string customerAbbr,
+            string jhsPartNo,
+            string customerMaterialNo)
+        {
+            return dal.GetRootPartMastersByCustomerAbbr(customerAbbr, jhsPartNo, customerMaterialNo);
+        }
+
+        public List<PartMasterInfo> GetPartMasterTreeByCustomerAbbrAndJHSPartNo(
+            string customerAbbr,
+            string jhsPartNo)
+        {
+            return dal.GetPartMasterTreeByCustomerAbbrAndJHSPartNo(customerAbbr, jhsPartNo);
+        }
+
         public PartMasterInfo GetPartMaster(int partMasterId)
         {
             return dal.GetPartMaster(partMasterId);

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -7,6 +8,19 @@ using System.Web.Script.Serialization;
 namespace BarcodeDesigner
 {
     public sealed class LoginSettings
+    {
+        public string LastCustomerAbbr { get; set; }
+        public List<LoginAccountSettings> Accounts { get; set; }
+    }
+
+    public sealed class LoginAccountSettings
+    {
+        public string CustomerAbbr { get; set; }
+        public string UserName { get; set; }
+        public string EncryptedPassword { get; set; }
+    }
+
+    public sealed class LegacyLoginSettings
     {
         public string UserName { get; set; }
         public string EncryptedPassword { get; set; }
@@ -35,22 +49,42 @@ namespace BarcodeDesigner
         {
             if (!File.Exists(filePath))
             {
-                return new LoginSettings();
+                return CreateEmptySettings();
             }
 
             try
             {
-                LoginSettings settings = serializer.Deserialize<LoginSettings>(File.ReadAllText(filePath));
+                string json = File.ReadAllText(filePath);
+                LoginSettings settings = serializer.Deserialize<LoginSettings>(json);
                 if (settings == null)
                 {
-                    return new LoginSettings();
+                    return CreateEmptySettings();
+                }
+
+                EnsureAccounts(settings);
+                if (settings.Accounts.Count == 0)
+                {
+                    LegacyLoginSettings legacySettings = serializer.Deserialize<LegacyLoginSettings>(json);
+                    if (legacySettings != null
+                        && !string.IsNullOrWhiteSpace(legacySettings.CustomerAbbr)
+                        && (!string.IsNullOrWhiteSpace(legacySettings.UserName)
+                            || !string.IsNullOrWhiteSpace(legacySettings.EncryptedPassword)))
+                    {
+                        settings.LastCustomerAbbr = legacySettings.CustomerAbbr;
+                        settings.Accounts.Add(new LoginAccountSettings
+                        {
+                            CustomerAbbr = legacySettings.CustomerAbbr,
+                            UserName = legacySettings.UserName ?? string.Empty,
+                            EncryptedPassword = legacySettings.EncryptedPassword ?? string.Empty
+                        });
+                    }
                 }
 
                 return settings;
             }
             catch
             {
-                return new LoginSettings();
+                return CreateEmptySettings();
             }
         }
 
@@ -62,12 +96,35 @@ namespace BarcodeDesigner
                 Directory.CreateDirectory(directory);
             }
 
-            LoginSettings settings = new LoginSettings
+            LoginSettings settings = Load();
+            EnsureAccounts(settings);
+
+            string normalizedCustomerAbbr = (customerAbbr ?? string.Empty).Trim();
+            LoginAccountSettings account = null;
+            foreach (LoginAccountSettings item in settings.Accounts)
             {
-                UserName = userName ?? string.Empty,
-                EncryptedPassword = Encrypt(password ?? string.Empty),
-                CustomerAbbr = customerAbbr ?? string.Empty
-            };
+                if (item != null
+                    && string.Equals(
+                        (item.CustomerAbbr ?? string.Empty).Trim(),
+                        normalizedCustomerAbbr,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    account = item;
+                    break;
+                }
+            }
+
+            if (account == null)
+            {
+                account = new LoginAccountSettings();
+                settings.Accounts.Add(account);
+            }
+
+            account.CustomerAbbr = normalizedCustomerAbbr;
+            account.UserName = userName ?? string.Empty;
+            account.EncryptedPassword = Encrypt(password ?? string.Empty);
+            settings.LastCustomerAbbr = normalizedCustomerAbbr;
+
             File.WriteAllText(filePath, serializer.Serialize(settings), Encoding.UTF8);
         }
 
@@ -101,6 +158,22 @@ namespace BarcodeDesigner
                 null,
                 DataProtectionScope.CurrentUser);
             return Convert.ToBase64String(protectedBytes);
+        }
+
+        private static LoginSettings CreateEmptySettings()
+        {
+            return new LoginSettings
+            {
+                Accounts = new List<LoginAccountSettings>()
+            };
+        }
+
+        private static void EnsureAccounts(LoginSettings settings)
+        {
+            if (settings.Accounts == null)
+            {
+                settings.Accounts = new List<LoginAccountSettings>();
+            }
         }
     }
 }

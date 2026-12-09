@@ -14,6 +14,10 @@ namespace XHS.IDAL
 
         List<PartMasterInfo> GetPartByCustomerAbbr(string customerAbbr);
 
+        List<PartMasterInfo> GetRootPartMastersByCustomerAbbr(string customerAbbr, string jhsPartNo, string customerMaterialNo);
+
+        List<PartMasterInfo> GetPartMasterTreeByCustomerAbbrAndJHSPartNo(string customerAbbr, string jhsPartNo);
+
         PartMasterInfo GetPartMaster(int partMasterId);
 
         PartInfo GetPartMasterByJHSPartNo(string jhsPartNo);

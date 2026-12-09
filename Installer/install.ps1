@@ -11,7 +11,6 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 
 $appName = '欣旺达标签打印'
 $installDir = 'C:\XHS\BarcodeDesigner'
-$databaseConnectionString = 'server=192.168.1.71;Pooling=false;database=XHS;uid=sa;pwd=ss#12345'
 $payloadZip = Join-Path $PSScriptRoot 'BarcodeDesignerPayload.zip'
 $extractDir = Join-Path $env:TEMP ('BarcodeDesignerPayload_' + [Guid]::NewGuid().ToString('N'))
 $configName = "$appName.exe.config"
@@ -52,44 +51,6 @@ function Show-InstallProgress {
     Set-InstallProgress 3 '正在准备安装...'
 }
 
-function Set-DatabaseConnection([string]$exePath) {
-    Add-Type -AssemblyName System.Configuration
-
-    $configPath = "$exePath.config"
-    if (-not (Test-Path -LiteralPath $configPath)) {
-        throw "找不到程序配置文件：$configPath"
-    }
-
-    $fileMap = New-Object System.Configuration.ExeConfigurationFileMap
-    $fileMap.ExeConfigFilename = $configPath
-    $config = [System.Configuration.ConfigurationManager]::OpenMappedExeConfiguration(
-        $fileMap,
-        [System.Configuration.ConfigurationUserLevel]::None)
-    $section = $config.GetSection('appSettings')
-
-    if ($null -eq $section) {
-        throw '配置文件中没有 appSettings 节。'
-    }
-
-    if ($section.SectionInformation.IsProtected) {
-        $section.SectionInformation.UnprotectSection()
-    }
-
-    if ($null -eq $section.Settings['MsSQLConnString']) {
-        $section.Settings.Add('MsSQLConnString', $databaseConnectionString)
-    }
-    else {
-        $section.Settings['MsSQLConnString'].Value = $databaseConnectionString
-    }
-
-    if (-not $section.SectionInformation.IsProtected) {
-        $section.SectionInformation.ProtectSection('DataProtectionConfigurationProvider')
-    }
-
-    $section.SectionInformation.ForceSave = $true
-    $config.Save([System.Configuration.ConfigurationSaveMode]::Full)
-}
-
 function Merge-AppSettings([string]$targetExePath, [string]$templateExePath) {
     Add-Type -AssemblyName System.Configuration
 
@@ -111,9 +72,14 @@ function Merge-AppSettings([string]$targetExePath, [string]$templateExePath) {
         throw '目标配置或安装包配置中没有 appSettings 节。'
     }
 
+    if ($targetSection.SectionInformation.IsProtected) {
+        # 兼容旧版本曾经加密 appSettings 的安装目录，迁移后不再重新加密该节。
+        $targetSection.SectionInformation.UnprotectSection()
+    }
+
     foreach ($key in $templateSection.Settings.AllKeys) {
-        # 数据库连接由目标电脑维护，升级时不能覆盖。
-        if ($key -ieq 'MsSQLConnString') {
+        # 数据库连接和安全开关由目标电脑维护，升级时不能降级安全配置。
+        if ($key -ieq 'MsSQLConnString' -or $key -ieq 'UseSecurityConnectionString') {
             continue
         }
 
@@ -126,9 +92,6 @@ function Merge-AppSettings([string]$targetExePath, [string]$templateExePath) {
         }
     }
 
-    if (-not $targetSection.SectionInformation.IsProtected) {
-        $targetSection.SectionInformation.ProtectSection('DataProtectionConfigurationProvider')
-    }
     $targetSection.SectionInformation.ForceSave = $true
     $targetConfig.Save([System.Configuration.ConfigurationSaveMode]::Full)
 }
@@ -182,8 +145,7 @@ try {
         Merge-AppSettings $targetExePath (Join-Path $extractDir "$appName.exe")
     }
 
-    Set-InstallProgress 88 '正在生成本机加密数据库配置...'
-    Set-DatabaseConnection $targetExePath
+    Set-InstallProgress 88 '正在保留 JSON 数据库配置...'
 
     Set-InstallProgress 96 '正在创建桌面快捷方式...'
     $shell = New-Object -ComObject WScript.Shell

@@ -56,5 +56,37 @@ namespace ModuleWorkFlow
             DateTime result;
             return DateTime.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out result) ? result.Date : (DateTime?)null;
         }
+
+        protected string GetResultText(object value)
+        {
+            int result;
+            if (!int.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out result))
+            {
+                return "未知";
+            }
+
+            switch (result)
+            {
+                case 0:
+                    return "异常";
+                case 1:
+                    return "合格";
+                case 2:
+                    return "不合格";
+                default:
+                    return "未知";
+            }
+        }
+
+        protected string GetDealText(object value)
+        {
+            int deal;
+            if (!int.TryParse(Convert.ToString(value, CultureInfo.InvariantCulture), NumberStyles.Integer, CultureInfo.InvariantCulture, out deal))
+            {
+                return "未知";
+            }
+
+            return deal == 0 ? "未递交" : "已递交";
+        }
     }
 }

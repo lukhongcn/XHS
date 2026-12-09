@@ -15,7 +15,7 @@ namespace XHS.MSSQL
     public class PartMaster : IPartMaster
     {
         private const string SelectColumns =
-            "PartMasterId,JHSPartNo,CustomerMaterialNo,CustomerAbbr,CustomerMaterialNo as MaterialNo,MaterialName,ProcessType,LabelInfo,HasSteelStamp,LabelFormat,SortOrder,Remark,BatchNo,standardProcessName";
+            "PartMasterId,JHSPartNo,CustomerMaterialNo,CustomerAbbr,CustomerMaterialNo as MaterialNo,MaterialName,ProcessType,LabelInfo,HasSteelStamp,LabelFormat,SortOrder,Remark,BatchNo,standardProcessName,ParentPartNo,ComponentQuantity,ErpPartNo";
 
         public List<PartMasterInfo> GetPartMasters()
         {
@@ -53,6 +53,70 @@ namespace XHS.MSSQL
                     Value = (object)(customerAbbr ?? string.Empty).Trim()
                 }
             };
+            return _getPartMasterInfo(sql, parameters);
+        }
+
+        public List<PartMasterInfo> GetRootPartMastersByCustomerAbbr(
+            string customerAbbr,
+            string jhsPartNo,
+            string customerMaterialNo)
+        {
+            const string sql =
+                "select " + SelectColumns + " from tb_PartMaster " +
+                "where (@CustomerAbbr = N'' or CustomerAbbr=@CustomerAbbr) " +
+                "and ParentPartNo is null " +
+                "and (@JHSPartNo = N'' or JHSPartNo like @JHSPartNo) " +
+                "and (@CustomerMaterialNo = N'' or CustomerMaterialNo like @CustomerMaterialNo) " +
+                "order by SortOrder asc, JHSPartNo asc";
+
+            string normalizedCustomerAbbr = (customerAbbr ?? string.Empty).Trim();
+            string normalizedJhsPartNo = (jhsPartNo ?? string.Empty).Trim();
+            string normalizedCustomerMaterialNo = (customerMaterialNo ?? string.Empty).Trim();
+            SqlParameter[] parameters =
+            {
+                new SqlParameter("@CustomerAbbr", SqlDbType.NVarChar, 50)
+                {
+                    Value = normalizedCustomerAbbr
+                },
+                new SqlParameter("@JHSPartNo", SqlDbType.VarChar, 20)
+                {
+                    Value = string.IsNullOrWhiteSpace(normalizedJhsPartNo)
+                        ? string.Empty
+                        : "%" + normalizedJhsPartNo + "%"
+                },
+                new SqlParameter("@CustomerMaterialNo", SqlDbType.NVarChar, 100)
+                {
+                    Value = string.IsNullOrWhiteSpace(normalizedCustomerMaterialNo)
+                        ? string.Empty
+                        : "%" + normalizedCustomerMaterialNo + "%"
+                }
+            };
+
+            return _getPartMasterInfo(sql, parameters);
+        }
+
+        public List<PartMasterInfo> GetPartMasterTreeByCustomerAbbrAndJHSPartNo(
+            string customerAbbr,
+            string jhsPartNo)
+        {
+            const string sql =
+                "select " + SelectColumns + " from tb_PartMaster " +
+                "where CustomerAbbr=@CustomerAbbr " +
+                "and (JHSPartNo=@JHSPartNo or ParentPartNo=@JHSPartNo) " +
+                "order by case when ParentPartNo is null then 0 else 1 end, SortOrder asc, JHSPartNo asc";
+
+            SqlParameter[] parameters =
+            {
+                new SqlParameter("@CustomerAbbr", SqlDbType.NVarChar, 50)
+                {
+                    Value = (customerAbbr ?? string.Empty).Trim()
+                },
+                new SqlParameter("@JHSPartNo", SqlDbType.NVarChar, 200)
+                {
+                    Value = (jhsPartNo ?? string.Empty).Trim()
+                }
+            };
+
             return _getPartMasterInfo(sql, parameters);
         }
 
@@ -164,7 +228,12 @@ namespace XHS.MSSQL
                     BatchNo = row.IsNull("BatchNo") ? null : Convert.ToString(row["BatchNo"]),
                     StandardProcessName = row.IsNull("standardProcessName")
                         ? null
-                        : Convert.ToString(row["standardProcessName"])
+                        : Convert.ToString(row["standardProcessName"]),
+                    ParentPartNo = row.IsNull("ParentPartNo") ? null : Convert.ToString(row["ParentPartNo"]),
+                    ComponentQuantity = row.IsNull("ComponentQuantity")
+                        ? (int?)null
+                        : Convert.ToInt32(row["ComponentQuantity"]),
+                    ErpPartNo = row.IsNull("ErpPartNo") ? null : Convert.ToString(row["ErpPartNo"])
                 });
             }
 
