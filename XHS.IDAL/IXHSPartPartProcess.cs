@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ModuleWorkFlow.Model;
 using XHS.Model;
 
 namespace XHS.IDAL
@@ -13,5 +14,26 @@ namespace XHS.IDAL
             string partNo,
             string barcode,
             IList<string> qrDateCodes);
+
+        List<XHSPartPartProcessInfo> GetPartProcessesByPartNoId(string partNoId);
+
+        List<XHSPartPartProcessInfo> GetPartProcessesByPartNoIdAndProcessIdAndStatusId(
+            string partNoId,
+            string processId,
+            string statusId);
+
+        XHSPartPartProcessInfo GetBarcodePartProcess(
+            string partNoId,
+            string processId,
+            string statusId);
+
+        ModuleWorkFlow.Model.ParamterInfo UpdatePartProcessFromModifyEdit(
+            List<PartPartProcessInfo> source);
+
+        ModuleWorkFlow.Model.ParamterInfo updateDiscount(string partNoId);
+
+        ModuleWorkFlow.Model.ParamterInfo UpdatePartNoId(
+            string partNoId,
+            string replacementPartNoId);
     }
 }
