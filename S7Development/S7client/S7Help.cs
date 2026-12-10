@@ -27,6 +27,7 @@ public sealed class S7Help : IDisposable
 
     private readonly object lifecycleSync = new object();
     private readonly object snapshotSync = new object();
+    private readonly object barcodeCacheSync = new object();
     private readonly MESHelp mesHelp = new MESHelp();
     private readonly XHSPartPartProcess partPartProcess = new XHSPartPartProcess();
     private readonly BLL.ScanFlowStep scanFlowStep = new BLL.ScanFlowStep();
@@ -56,6 +57,7 @@ public sealed class S7Help : IDisposable
     private long requestSequence;
     private BusinessRequest activeBarcodeRequest;
     private BusinessRequest activeSaveRequest;
+    private string lastSuccessfulBarcode;
     private S7RuntimeSnapshot snapshot = S7RuntimeSnapshot.Offline("未启动");
     private bool mesBusinessHealthy;
     private string mesBusinessStatus = "未知";
@@ -77,6 +79,15 @@ public sealed class S7Help : IDisposable
     public bool IsTestMode
     {
         get { lock (lifecycleSync) return runningConfig != null && runningConfig.TestMode; }
+    }
+
+    public bool IsDatabaseAccessAllowedInTestMode
+    {
+        get
+        {
+            lock (lifecycleSync)
+                return runningConfig != null && runningConfig.AllowDatabaseAccessInTestMode;
+        }
     }
 
     public S7RuntimeSnapshot GetSnapshot()
@@ -234,7 +245,8 @@ public sealed class S7Help : IDisposable
 
     public bool SaveReadTestResult(string barcode, double testValue, int result, Action<string> callback)
     {
-        if (IsTestMode) return RejectTestCommand(callback, "测试模式禁止连接生产 SQL Server 或写入真实报工记录。 ");
+        if (IsTestMode && !IsDatabaseAccessAllowedInTestMode)
+            return RejectTestCommand(callback, "测试模式禁止连接生产 SQL Server 或写入真实报工记录。 ");
         XHSPartPartProcessInfo partProcessInfo = null;
         try
         {
@@ -298,12 +310,14 @@ public sealed class S7Help : IDisposable
                 faultReceived = faultCallback;
                 mesBusinessHealthy = false;
                 mesBusinessStatus = "未知";
-                bool startPLCResultProcessor = config.EnablePLCResultProcessor && !config.TestMode;
+                bool startPLCResultProcessor = config.EnablePLCResultProcessor
+                    && (!config.TestMode || config.AllowDatabaseAccessInTestMode);
                 plcResultProcessorHealthy = !startPLCResultProcessor;
                 plcResultProcessorStatus = startPLCResultProcessor
                     ? "未知" : (config.TestMode ? "测试模式禁用" : "未启用");
                 activeBarcodeRequest = null;
                 activeSaveRequest = null;
+                ClearLastSuccessfulBarcode();
                 stopEvent = new ManualResetEventSlim(false);
                 businessQueue = new BlockingCollection<BusinessRequest>(Math.Max(1, config.Communication.BusinessQueueCapacity));
                 feedbackQueue = new BlockingCollection<FeedbackCommand>(Math.Max(1, config.Communication.FeedbackQueueCapacity));
@@ -371,7 +385,8 @@ public sealed class S7Help : IDisposable
             }
         }
         PublishRuntimeMessage("PLC=" + target.Ip + " runtime started, PLCResultProcessor="
-            + (config.EnablePLCResultProcessor && !config.TestMode ? "ENABLED" : "DISABLED")
+            + (config.EnablePLCResultProcessor
+                && (!config.TestMode || config.AllowDatabaseAccessInTestMode) ? "ENABLED" : "DISABLED")
             + ", TestMode=" + (config.TestMode ? "ENABLED" : "DISABLED"));
     }
 
@@ -471,6 +486,10 @@ public sealed class S7Help : IDisposable
         long nextHeartbeat = 0;
         int lastConnectionGeneration = -1;
         bool resyncPending = true;
+        bool barcodeRequestStateInitialized = false;
+        bool barcodeRequestWasActive = false;
+        bool readPermissionStateInitialized = false;
+        bool readPermissionWasActive = false;
         FeedbackCommand pendingFeedback = null;
         TestCommand pendingTest = null;
         PublishRuntimeMessage("PLC scheduler started.");
@@ -494,6 +513,10 @@ public sealed class S7Help : IDisposable
                     {
                         lastConnectionGeneration = after.ConnectionGeneration;
                         heartbeat.ResetForConnection(lastConnectionGeneration);
+                        barcodeRequestStateInitialized = false;
+                        barcodeRequestWasActive = false;
+                        readPermissionStateInitialized = false;
+                        readPermissionWasActive = false;
                         resyncPending = true;
                         PublishRuntimeMessage("PLC=" + target.Ip + " TCP_STATE_SYNC generation="
                             + lastConnectionGeneration);
@@ -526,7 +549,9 @@ public sealed class S7Help : IDisposable
                             pendingFeedback = null;
                         }
                         if (clock.ElapsedMilliseconds - businessStarted <= businessBudgetMs)
-                            DetectBusinessRequests(flags, barcode, lastConnectionGeneration);
+                            DetectBusinessRequests(flags, barcode, lastConnectionGeneration,
+                                ref barcodeRequestStateInitialized, ref barcodeRequestWasActive,
+                                ref readPermissionStateInitialized, ref readPermissionWasActive);
                         if (clock.ElapsedMilliseconds - businessStarted <= businessBudgetMs)
                         {
                             if (pendingTest == null) testQueue.TryTake(out pendingTest);
@@ -674,29 +699,96 @@ public sealed class S7Help : IDisposable
         }
     }
 
-    private void DetectBusinessRequests(byte flags, string barcode, int connectionGeneration)
+    private void DetectBusinessRequests(byte flags, string barcode, int connectionGeneration,
+        ref bool barcodeRequestStateInitialized, ref bool barcodeRequestWasActive,
+        ref bool readPermissionStateInitialized, ref bool readPermissionWasActive)
     {
         bool barcodeRequested = IsBitSet(flags, target.Interaction.Bit);
         if (!barcodeRequested)
         {
             ClearInactiveRequest(ref activeBarcodeRequest, "barcode");
+            bool clearFeedback = !barcodeRequestStateInitialized || barcodeRequestWasActive;
+            if (clearFeedback) ClearBarcodeFeedback(connectionGeneration);
+            barcodeRequestStateInitialized = true;
+            barcodeRequestWasActive = false;
         }
         else
         {
+            if (activeBarcodeRequest == null
+                || !string.Equals(activeBarcodeRequest.Barcode ?? string.Empty, barcode ?? string.Empty,
+                    StringComparison.OrdinalIgnoreCase))
+                ClearLastSuccessfulBarcode();
             EnsureBusinessRequest(ref activeBarcodeRequest, BusinessRequestType.Barcode, barcode, null, 0, 0,
                 target.Interaction, target.PartProcessResult, target.PartProcessFailure, connectionGeneration);
+            barcodeRequestStateInitialized = true;
+            barcodeRequestWasActive = true;
         }
 
         bool saveRequested = IsBitSet(flags, target.ReadPermission.Bit);
         if (!saveRequested)
         {
+            string completedSaveBarcode = activeSaveRequest == null ? null : activeSaveRequest.Barcode;
+            bool saveRequestWasActive = readPermissionWasActive;
             ClearInactiveRequest(ref activeSaveRequest, "save");
+            if (saveRequestWasActive) ClearLastSuccessfulBarcodeIfMatches(completedSaveBarcode);
+            bool clearFeedback = !readPermissionStateInitialized || readPermissionWasActive;
+            if (clearFeedback) ClearSaveFeedback(connectionGeneration);
+            readPermissionStateInitialized = true;
+            readPermissionWasActive = false;
         }
         else
         {
-            SaveRequestData data = ReadSaveRequestData(barcode, connectionGeneration);
-            EnsureBusinessRequest(ref activeSaveRequest, BusinessRequestType.Save, barcode, data, data.TestValue, data.Result,
+            string confirmedBarcode = GetLastSuccessfulBarcode();
+            SaveRequestData data = ReadSaveRequestData(confirmedBarcode, connectionGeneration);
+            EnsureBusinessRequest(ref activeSaveRequest, BusinessRequestType.Save, confirmedBarcode, data,
+                data.TestValue, data.Result,
                 target.ReadPermission, target.SaveStatus, target.SaveFailure, connectionGeneration);
+            readPermissionStateInitialized = true;
+            readPermissionWasActive = true;
+        }
+    }
+
+    private void ClearBarcodeFeedback(int expectedConnectionGeneration)
+    {
+        connectionManager.WriteBit(target.PartProcessResult.Db, target.PartProcessResult.ByteOffset,
+            target.PartProcessResult.Bit, false, expectedConnectionGeneration);
+        connectionManager.WriteBit(target.PartProcessFailure.Db, target.PartProcessFailure.ByteOffset,
+            target.PartProcessFailure.Bit, false, expectedConnectionGeneration);
+        PublishRuntimeMessage("PLC=" + target.Ip + " barcode feedback cleared because request bit=0");
+    }
+
+    private void ClearSaveFeedback(int expectedConnectionGeneration)
+    {
+        connectionManager.WriteBit(target.SaveStatus.Db, target.SaveStatus.ByteOffset,
+            target.SaveStatus.Bit, false, expectedConnectionGeneration);
+        connectionManager.WriteBit(target.SaveFailure.Db, target.SaveFailure.ByteOffset,
+            target.SaveFailure.Bit, false, expectedConnectionGeneration);
+        PublishRuntimeMessage("PLC=" + target.Ip + " save feedback cleared because read permission bit=0");
+    }
+
+    private void ClearLastSuccessfulBarcode()
+    {
+        lock (barcodeCacheSync) lastSuccessfulBarcode = null;
+    }
+
+    private void RememberLastSuccessfulBarcode(string barcode)
+    {
+        lock (barcodeCacheSync)
+            lastSuccessfulBarcode = string.IsNullOrWhiteSpace(barcode) ? null : barcode;
+    }
+
+    private string GetLastSuccessfulBarcode()
+    {
+        lock (barcodeCacheSync) return lastSuccessfulBarcode;
+    }
+
+    private void ClearLastSuccessfulBarcodeIfMatches(string barcode)
+    {
+        if (string.IsNullOrWhiteSpace(barcode)) return;
+        lock (barcodeCacheSync)
+        {
+            if (string.Equals(lastSuccessfulBarcode, barcode, StringComparison.OrdinalIgnoreCase))
+                lastSuccessfulBarcode = null;
         }
     }
 
@@ -906,20 +998,27 @@ public sealed class S7Help : IDisposable
         if (command.ConnectionGeneration != active.ConnectionGeneration
             || !string.Equals(command.Fingerprint, active.Fingerprint, StringComparison.OrdinalIgnoreCase)) return false;
         if (connectionManager.GetSnapshot().ConnectionGeneration != expectedGeneration) return false;
+        bool barcodeRequest = active.Type == BusinessRequestType.Barcode;
         if (!IsBitSet(observedFlags, active.RequestBit.Bit)
-            || !string.Equals(active.Barcode ?? string.Empty, observedBarcode ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return false;
+            || (barcodeRequest && !string.Equals(active.Barcode ?? string.Empty, observedBarcode ?? string.Empty,
+                StringComparison.OrdinalIgnoreCase))) return false;
+        if (!barcodeRequest && !string.Equals(GetLastSuccessfulBarcode() ?? string.Empty,
+            active.Barcode ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return false;
 
         byte currentFlags = connectionManager.ReadBlock(target.Db, target.ByteOffset, 1, expectedGeneration)[0];
-        string currentBarcode = ReadBarcode(expectedGeneration);
+        string currentBarcode = barcodeRequest ? ReadBarcode(expectedGeneration) : null;
         if (!IsBitSet(currentFlags, active.RequestBit.Bit)
-            || !string.Equals(active.Barcode ?? string.Empty, currentBarcode ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return false;
+            || (barcodeRequest && !string.Equals(active.Barcode ?? string.Empty, currentBarcode ?? string.Empty,
+                StringComparison.OrdinalIgnoreCase))) return false;
 
         if (active.Type == BusinessRequestType.Save)
         {
-            SaveRequestData currentData = ReadSaveRequestData(currentBarcode, expectedGeneration);
+            SaveRequestData currentData = ReadSaveRequestData(active.Barcode, expectedGeneration);
             if (command.Data == null || active.Data == null
                 || !AreSaveDataEqual(command.Data, active.Data)
                 || !AreSaveDataEqual(active.Data, currentData)) return false;
+            if (!string.Equals(GetLastSuccessfulBarcode() ?? string.Empty,
+                active.Barcode ?? string.Empty, StringComparison.OrdinalIgnoreCase)) return false;
         }
         return connectionManager.GetSnapshot().ConnectionGeneration == expectedGeneration;
     }
@@ -967,7 +1066,9 @@ public sealed class S7Help : IDisposable
                     + ", status=AWAITING_CONFIRMATION");
                 continue;
             }
-            if (runningConfig != null && runningConfig.TestMode)
+            if (runningConfig != null
+                && runningConfig.TestMode
+                && !runningConfig.AllowDatabaseAccessInTestMode)
             {
                 request.Status = RequestStatus.Stale;
                 SetMesBusinessStatus(false, "测试模式禁止生产数据库业务");
@@ -997,6 +1098,7 @@ public sealed class S7Help : IDisposable
     {
         XHSPartPartProcessInfo partProcessInfo = null;
         bool databaseHealthy = true;
+        ClearLastSuccessfulBarcode();
         try
         {
             if (!string.IsNullOrWhiteSpace(request.Barcode))
@@ -1009,6 +1111,7 @@ public sealed class S7Help : IDisposable
             PublishRuntimeFault("PLC=" + target.Ip + " BARCODE_QUERY_FAULT requestId=" + request.RequestId + " error=" + ex.Message);
         }
         bool accepted = partProcessInfo != null && partProcessInfo.ProcessNo.HasValue;
+        if (accepted) RememberLastSuccessfulBarcode(request.Barcode);
         EnqueueFeedback(new FeedbackCommand(request, accepted, !accepted));
         PublishRuntimeMessage("PLC=" + target.Ip + " BARCODE_REQUEST barcode=" + request.Barcode
             + ", processno=" + (accepted ? partProcessInfo.ProcessNo.Value.ToString() : "未找到")
@@ -1022,7 +1125,7 @@ public sealed class S7Help : IDisposable
         PLCResultInfo info = CreatePLCResultInfo(request, null);
         if (string.IsNullOrWhiteSpace(request.Barcode))
         {
-            return HandleSaveFailure(request, info, "SAVE_REQUEST 缺少二维码", true);
+            return HandleSaveFailure(request, info, "SAVE_REQUEST 缺少最近一次已确认条码", true);
         }
         XHSPartPartProcessInfo partProcessInfo;
         try
@@ -1766,6 +1869,7 @@ public sealed class HeartbeatConfig
     [DataMember(Name = "heartbeatTimeoutSeconds")] public int HeartbeatTimeoutSeconds { get; set; } = 5;
     [DataMember(Name = "enablePLCResultProcessor")] public bool EnablePLCResultProcessor { get; set; } = false;
     [DataMember(Name = "testMode")] public bool TestMode { get; set; } = false;
+    [DataMember(Name = "allowDatabaseAccessInTestMode")] public bool AllowDatabaseAccessInTestMode { get; set; } = false;
     [DataMember(Name = "testPlcIpWhitelist")] public string[] TestPlcIpWhitelist { get; set; } = DefaultTestPlcIpWhitelist;
     [DataMember(Name = "communication")] public S7CommunicationConfig Communication { get; set; } = new S7CommunicationConfig();
     [DataMember(Name = "plc")] public PlcConfig[] Plc { get; set; }
@@ -1777,6 +1881,7 @@ public sealed class HeartbeatConfig
         HeartbeatTimeoutSeconds = 5;
         EnablePLCResultProcessor = false;
         TestMode = false;
+        AllowDatabaseAccessInTestMode = false;
         TestPlcIpWhitelist = (string[])DefaultTestPlcIpWhitelist.Clone();
         Communication = new S7CommunicationConfig();
     }

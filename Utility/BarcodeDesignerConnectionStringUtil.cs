@@ -40,7 +40,10 @@ namespace Utility
                 return GetJsonConnectionString(jsonPath);
             }
 
-            return GetLegacyConnectionString();
+            // 首次运行时从旧配置读取一次，并立即使用当前机器密钥保存加密配置。
+            string legacyConnectionString = GetLegacyConnectionString();
+            SaveEncryptedJson(jsonPath, legacyConnectionString);
+            return legacyConnectionString;
         }
 
         private static string GetJsonConnectionString(string jsonPath)
