@@ -51,7 +51,6 @@
   <ItemGroup>
     <Compile Include="BarcodeDesignerConnectionStringUtil.cs" />
     <Compile Include="Class1.cs" />
-    <Compile Include="BarcodeDesignerConnectionStringUtil.cs" />
     <Compile Include="Lang.cs" />
     <Compile Include="Log.cs" />
     <Compile Include="LogManager .cs" />
