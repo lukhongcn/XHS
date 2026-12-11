@@ -252,9 +252,16 @@ public sealed class S7Help : IDisposable
         {
             List<XHSPartPartProcessInfo> processes = partPartProcess.GetPartProcessesByPartNoIdAndProcessIdAndStatusId(
                 barcode, GetScanFlowCode(), "Ready");
-            if (processes != null && processes.Count > 0) partProcessInfo = processes[0];
+            if (processes != null)
+                partProcessInfo = processes.FirstOrDefault(IsConfiguredModule);
         }
         catch (Exception ex) { Publish(callback, "READ_TEST 查询工序失败：" + ex.Message); }
+
+        if (partProcessInfo == null)
+        {
+            Publish(callback, "READ_TEST 拒绝：条码没有匹配配置的 ModuleId=" + GetConfiguredModuleId() + " 的工序。");
+            return false;
+        }
 
         PLCResultInfo info = new PLCResultInfo
         {
@@ -1103,6 +1110,13 @@ public sealed class S7Help : IDisposable
         {
             if (!string.IsNullOrWhiteSpace(request.Barcode))
                 partProcessInfo = partPartProcess.GetBarcodePartProcess(request.Barcode, GetScanFlowCode(), "Ready");
+            if (partProcessInfo != null && !IsConfiguredModule(partProcessInfo))
+            {
+                PublishRuntimeMessage("PLC=" + target.Ip + " BARCODE_MODULE_REJECTED barcode=" + request.Barcode
+                    + ", actualModuleId=" + (partProcessInfo.ModuleId ?? "空")
+                    + ", expectedModuleId=" + GetConfiguredModuleId());
+                partProcessInfo = null;
+            }
             SaveScanHistory(request.Barcode, target.Ip, partProcessInfo != null, messageReceived);
         }
         catch (Exception ex)
@@ -1139,6 +1153,12 @@ public sealed class S7Help : IDisposable
         if (partProcessInfo == null || !partProcessInfo.ProcessNo.HasValue || !partProcessInfo.Id.HasValue)
         {
             return HandleSaveFailure(request, info, "SAVE_REQUEST 未找到有效工序", true);
+        }
+        if (!IsConfiguredModule(partProcessInfo))
+        {
+            return HandleSaveFailure(request, info,
+                "SAVE_REQUEST ModuleId 不匹配：实际=" + (partProcessInfo.ModuleId ?? "空")
+                + "，配置=" + GetConfiguredModuleId(), true);
         }
         info.ProcessNo = partProcessInfo.ProcessNo.Value;
         info.PartProcessId = partProcessInfo.Id.Value;
@@ -1219,7 +1239,7 @@ public sealed class S7Help : IDisposable
         {
             try
             {
-                string message = plcResultProcessService.ProcessLatestUndealt();
+                string message = plcResultProcessService.ProcessLatestUndealt(target.ModuleId);
                 SetPLCResultProcessorStatus(true, "正常");
                 if (!string.IsNullOrWhiteSpace(message)) PublishRuntimeMessage("PLC_RESULT_PROCESS " + message);
             }
@@ -1455,6 +1475,8 @@ public sealed class S7Help : IDisposable
             foreach (PlcConfig plc in config.Plc)
             {
                 if (plc == null || string.IsNullOrWhiteSpace(plc.Ip)) throw new InvalidDataException("每台 PLC 的配置都必须包含 ip 地址。 ");
+                if (string.IsNullOrWhiteSpace(plc.ModuleId)) throw new InvalidDataException("每台 PLC 的配置都必须包含 moduleId。 ");
+                plc.ModuleId = plc.ModuleId.Trim();
                 if (plc.Db < 1 || plc.ByteOffset < 0 || plc.Rack < 0 || plc.Slot < 0)
                     throw new InvalidDataException("PLC 基础 DB、偏移、Rack 或 Slot 配置无效。 ");
                 if (plc.Interaction == null || plc.ReadPermission == null || plc.Judgement == null || plc.TestValue == null
@@ -1522,6 +1544,23 @@ public sealed class S7Help : IDisposable
     private static void ValidateBit(int bit, string name)
     {
         if (bit < 0 || bit > 7) throw new InvalidDataException(name + " 必须在 0 到 7 之间。 ");
+    }
+
+    private string GetConfiguredModuleId()
+    {
+        return target == null || string.IsNullOrWhiteSpace(target.ModuleId)
+            ? string.Empty
+            : target.ModuleId.Trim();
+    }
+
+    private bool IsConfiguredModule(XHSPartPartProcessInfo partProcessInfo)
+    {
+        string configuredModuleId = GetConfiguredModuleId();
+        return partProcessInfo != null
+            && !string.IsNullOrWhiteSpace(configuredModuleId)
+            && !string.IsNullOrWhiteSpace(partProcessInfo.ModuleId)
+            && string.Equals(partProcessInfo.ModuleId.Trim(), configuredModuleId,
+                StringComparison.OrdinalIgnoreCase);
     }
 
     private static string GetScanFlowCode() { return GetAppSetting("ScanFlowCode"); }
@@ -1926,6 +1965,7 @@ public sealed class S7CommunicationConfig
 [DataContract]
 public sealed class PlcConfig
 {
+    [DataMember(Name = "moduleId")] public string ModuleId { get; set; }
     [DataMember(Name = "ip")] public string Ip { get; set; }
     [DataMember(Name = "rack")] public int Rack { get; set; }
     [DataMember(Name = "slot")] public int Slot { get; set; }

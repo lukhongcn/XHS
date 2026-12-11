@@ -21,8 +21,14 @@
   <ItemGroup>
     <PackageReference Include="S7netplus" Version="0.20.0" />
     <None Include="S7client.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="S7client.Debug.json" />
     <None Include="Config\BarcodeDesignerConnection.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="CopyDebugRuntimeConfiguration" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\S7client.Debug.json"
+          DestinationFiles="$(TargetDir)S7client.json"
+          OverwriteReadOnlyFiles="true" />
+  </Target>
   <ItemGroup>
     <Reference Include="XHS.BLL">
       <HintPath>..\..\BLL\bin\Debug\XHS.BLL.dll</HintPath>

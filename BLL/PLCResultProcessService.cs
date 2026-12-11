@@ -15,8 +15,12 @@ namespace XHS.BLL
         private const string RepairProcessId = "QMJCPD";
         private readonly PLCResult plcResult = new PLCResult();
 
-        public string ProcessLatestUndealt()
+        public string ProcessLatestUndealt(string expectedModuleId)
         {
+            string configuredModuleId = NormalizeModuleId(expectedModuleId);
+            if (configuredModuleId.Length == 0)
+                return "PLCResult 缺少配置的 ModuleId。";
+
             PLCResultInfo result = plcResult.GetLatestUndealt();
             if (result == null) return null;
             if (!result.Id.HasValue || !result.ProcessNo.HasValue)
@@ -24,13 +28,21 @@ namespace XHS.BLL
             if (string.IsNullOrWhiteSpace(result.ModuleId) || string.IsNullOrWhiteSpace(result.QRCode))
                 return "PLCResult 缺少 ModuleId 或二维码。";
 
-            // PLCResult.ProcessNo 对应的记录已经带出 PartNo_Id/二维码；再只按
-            // PartNo_Id 读取该零件的全部工序，不使用模块号参与筛选。
+            // 保持原有按 PartNo_Id 的查询方式，再使用当前 PLC 配置的模块号
+            // 对查询结果进行筛选，避免修改其他模块的工序。
             XHS.MSSQL.XHSPartPartProcess processReader = new XHS.MSSQL.XHSPartPartProcess();
             List<XHS.Model.XHSPartPartProcessInfo> xhsProcesses =
                 processReader.GetPartProcessesByPartNoId(result.QRCode) ??
                 new List<XHS.Model.XHSPartPartProcessInfo>();
-            List<PartPartProcessInfo> processes = xhsProcesses.ConvertAll(ToModuleProcessInfo);
+            if (!string.Equals(result.ModuleId, configuredModuleId, StringComparison.OrdinalIgnoreCase))
+                return "PLCResult ModuleId 与当前配置不一致：" + result.ModuleId + "，配置为 " + configuredModuleId;
+
+            List<XHS.Model.XHSPartPartProcessInfo> matchedProcesses = xhsProcesses.FindAll(item =>
+                item != null && string.Equals(item.ModuleId, configuredModuleId, StringComparison.OrdinalIgnoreCase));
+            if (matchedProcesses.Count == 0)
+                return "二维码对应的工序没有匹配当前配置 ModuleId：" + configuredModuleId;
+
+            List<PartPartProcessInfo> processes = matchedProcesses.ConvertAll(ToModuleProcessInfo);
             PartPartProcessInfo current = processes.Find(item => item.ProcessNo == result.ProcessNo.Value);
             if (current == null)
                 return "未找到 PLCResult 对应的工序：" + result.ProcessNo.Value;
@@ -78,6 +90,11 @@ namespace XHS.BLL
                 return "PLCResult deal 更新失败：" + result.Id.Value;
 
             return "PLCResult 工序更新成功，deal=1，Id=" + result.Id.Value;
+        }
+
+        private static string NormalizeModuleId(string value)
+        {
+            return (value ?? string.Empty).Trim();
         }
 
         private static PartPartProcessInfo CloneProcess(PartPartProcessInfo source)
