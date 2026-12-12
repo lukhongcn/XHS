@@ -47,7 +47,7 @@
     {
       "ruleId": null,
       "ruleCode": "WXPDA_CHILD_PART_QR",
-      "ruleName": "WXPDA子件二维码",
+      "ruleName": "WXPDA衬套二维码",
       "labelType": "PackingPartScan",
       "customerId": "FZXHS",
       "parseType": "REGEX",
@@ -55,7 +55,7 @@
       "keySeparator": "#",
       "version": 1,
       "enabled": true,
-      "remark": "10=子件零件号；11=供应商编码；12=生产日期流水码，12字段为8位日期，可选4位流水号",
+      "remark": "10=衬套零件号；11=供应商编码；12=生产日期流水码，12字段为8位日期，可选4位流水号",
       "matchRegex": "^10#(?<MaterialNo>[A-Z0-9-]+)\\$11#(?<SupplierCode>[A-Za-z0-9-]+)\\$12#(?<BatchNo>(?<ProductionDate>[0-9]{8})(?<SerialNo>[0-9]{4})?)\\$$",
       "fields": [
         {
@@ -98,7 +98,7 @@
     {
       "ruleId": null,
       "ruleCode": "WXPDA_STEEL_BATCH_NO",
-      "ruleName": "WXPDA鋼印批次號",
+      "ruleName": "WXPDA钢印批次号",
       "labelType": "WXPDAStampBatchScan",
       "customerId": null,
       "parseType": "REGEX",
@@ -106,7 +106,7 @@
       "keySeparator": "",
       "version": 1,
       "enabled": true,
-      "remark": "鋼印批次號使用 yyyyMMdd 八位日期格式，例如 20260630",
+      "remark": "钢印批次号使用 yyyyMMdd 八位日期格式，例如 20260630",
       "matchRegex": "^(?<SteelBatchNo>[0-9]{8})$",
       "fields": [
         {
