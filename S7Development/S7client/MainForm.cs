@@ -4,12 +4,20 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
 internal sealed class MainForm : Form
 {
+    private const uint ExecutionStateContinuous = 0x80000000;
+    private const uint ExecutionStateSystemRequired = 0x00000001;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint SetThreadExecutionState(uint executionState);
+
     private readonly TextBox serverPath = new TextBox();
+    private readonly Label serverPathLabel = new Label { Text = "Server 程序", AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly TextBox ip = new TextBox { Text = "127.0.0.1" };
     private readonly NumericUpDown db = new NumericUpDown { Minimum = 1, Maximum = 65535, Value = 1 };
     private readonly NumericUpDown serverLength = new NumericUpDown { Minimum = 1, Maximum = 65535, Value = 256 };
@@ -35,7 +43,12 @@ internal sealed class MainForm : Form
     private Process serverProcess;
     private StreamWriter heartbeatLogWriter;
     private readonly object heartbeatLogSync = new object();
+    private ToolStripMenuItem testMenu;
     private ToolStripMenuItem readTestMenu;
+    private Button rawReadWriteTestButton;
+    private Button startServerButton;
+    private Button stopServerButton;
+    private bool configuredTestMode;
     private bool heartbeatWarningShown;
     private string lastPlcResultWarning;
     private PlcConfig displayTarget;
@@ -47,9 +60,12 @@ internal sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(900, 620);
         Size = new Size(1080, 700);
+        configuredTestMode = ReadConfiguredTestMode();
         BuildLayout();
         BuildMenu();
         serverPath.Text = FindServerExecutable();
+        SetServerControlsVisible(configuredTestMode);
+        PreventSystemSleep();
         plcValueTimer.Tick += ReadHeartbeatValues;
         plcValueTimer.Start();
         FormClosing += (sender, args) =>
@@ -59,15 +75,26 @@ internal sealed class MainForm : Form
             StopBarcodeMonitor();
             s7Help.Dispose();
             StopServer();
+            RestoreSystemSleep();
         };
         Shown += (sender, args) => StartHeartbeatMonitor(sender, args);
         Shown += (sender, args) => StartBarcodeMonitor(sender, args);
     }
 
+    private static void PreventSystemSleep()
+    {
+        SetThreadExecutionState(ExecutionStateContinuous | ExecutionStateSystemRequired);
+    }
+
+    private static void RestoreSystemSleep()
+    {
+        SetThreadExecutionState(ExecutionStateContinuous);
+    }
+
     private void BuildMenu()
     {
         var menu = new MenuStrip();
-        var testMenu = new ToolStripMenuItem("测试");
+        testMenu = new ToolStripMenuItem("测试") { Enabled = false };
         var stopPlcHeartbeat = new ToolStripMenuItem("PLC心跳停止");
         stopPlcHeartbeat.Click += RunStopPlcHeartbeatTest;
         var barcodeRequest = new ToolStripMenuItem("发起条码请求");
@@ -127,20 +154,21 @@ internal sealed class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 11));
         for (int i = 0; i < 7; i++) panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
-        panel.Controls.Add(new Label { Text = "Server 程序", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
+        panel.Controls.Add(serverPathLabel, 0, 0);
         serverPath.Dock = DockStyle.Fill;
         serverPath.ReadOnly = true;
         panel.Controls.Add(serverPath, 1, 0);
         panel.SetColumnSpan(serverPath, 3);
-        var start = new Button { Text = "启动 Server", Dock = DockStyle.Fill };
-        start.Click += StartServer;
-        panel.Controls.Add(start, 4, 0);
-        var stop = new Button { Text = "停止 Server", Dock = DockStyle.Fill };
-        stop.Click += (sender, args) => StopServer();
-        panel.Controls.Add(stop, 5, 0);
+        startServerButton = new Button { Text = "启动 Server", Dock = DockStyle.Fill };
+        startServerButton.Click += StartServer;
+        panel.Controls.Add(startServerButton, 4, 0);
+        stopServerButton = new Button { Text = "停止 Server", Dock = DockStyle.Fill };
+        stopServerButton.Click += (sender, args) => StopServer();
+        panel.Controls.Add(stopServerButton, 5, 0);
 
         panel.Controls.Add(new Label { Text = "PLC 地址", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 1);
         ip.Dock = DockStyle.Fill;
+        ip.ReadOnly = true;
         panel.Controls.Add(ip, 1, 1);
         panel.SetColumnSpan(ip, 3);
         panel.Controls.Add(new Label { Text = "S7 端口：102（固定）", AutoSize = true, Anchor = AnchorStyles.Left }, 4, 1);
@@ -270,10 +298,10 @@ internal sealed class MainForm : Form
         panel.Controls.Add(new Label { Text = "读写长度", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 9);
         readLength.Dock = DockStyle.Left;
         panel.Controls.Add(readLength, 1, 9);
-        var test = new Button { Text = "连接并读写验证", Dock = DockStyle.Fill };
-        test.Click += RunTest;
-        panel.Controls.Add(test, 2, 9);
-        panel.SetRowSpan(test, 2);
+        rawReadWriteTestButton = new Button { Text = "连接并读写验证", Dock = DockStyle.Fill, Enabled = false };
+        rawReadWriteTestButton.Click += RunTest;
+        panel.Controls.Add(rawReadWriteTestButton, 2, 9);
+        panel.SetRowSpan(rawReadWriteTestButton, 2);
 
         panel.Controls.Add(new Label { Text = "停止 PLC 心跳（秒）", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 10);
         stopHeartbeatAfterSeconds.Dock = DockStyle.Left;
@@ -314,6 +342,7 @@ internal sealed class MainForm : Form
 
     private void RunStopPlcHeartbeatTest(object sender, EventArgs args)
     {
+        if (!EnsureTestMode()) return;
         stopHeartbeatAfterSeconds.Value = 5;
         if (serverProcess != null && !serverProcess.HasExited)
         {
@@ -326,6 +355,7 @@ internal sealed class MainForm : Form
 
     private void RunBarcodeRequestTest(object sender, EventArgs args)
     {
+        if (!EnsureTestMode()) return;
         string barcode = PromptBarcode();
         if (barcode == null) return;
         if (!s7Help.QueueTestBarcode(barcode, WriteLog)) WriteLog("条码测试未加入队列。");
@@ -333,11 +363,13 @@ internal sealed class MainForm : Form
 
     private void RunAllowReadTest(object sender, EventArgs args)
     {
+        if (!EnsureTestMode()) return;
         WriteLog("读取测试可直接使用；输入检测数据后才会置 DB50.266.4=1 发出保存请求。");
     }
 
     private void RunReadTest(object sender, EventArgs args)
     {
+        if (!EnsureTestMode()) return;
         try
         {
             TestInput input = PromptTestInput();
@@ -407,8 +439,16 @@ internal sealed class MainForm : Form
 
     private void RunTest(object sender, EventArgs args)
     {
+        if (!EnsureTestMode()) return;
         if (!s7Help.QueueRawReadWriteTest((int)db.Value, (int)offset.Value, (int)readLength.Value, WriteLog))
             WriteLog("原始读写测试未加入队列。");
+    }
+
+    private bool EnsureTestMode()
+    {
+        if (s7Help.IsTestMode) return true;
+        WriteLog("正式 PLC 模式禁止使用测试功能。");
+        return false;
     }
 
     private void ReadHeartbeatValues(object sender, EventArgs args)
@@ -472,7 +512,34 @@ internal sealed class MainForm : Form
         partProcessResultValue.Text = partProcessResult;
         partProcessFailureValue.Text = partProcessFailure;
         communicationStatusValue.Text = status;
-        if (readTestMenu != null) readTestMenu.Enabled = s7Help.IsTestMode;
+        bool testEnabled = s7Help.IsTestMode;
+        if (testMenu != null) testMenu.Enabled = testEnabled;
+        if (readTestMenu != null) readTestMenu.Enabled = testEnabled;
+        if (rawReadWriteTestButton != null) rawReadWriteTestButton.Enabled = testEnabled;
+        SetServerControlsVisible(testEnabled);
+    }
+
+    private void SetServerControlsVisible(bool visible)
+    {
+        serverPathLabel.Visible = visible;
+        serverPath.Visible = visible;
+        if (startServerButton != null) startServerButton.Visible = visible;
+        if (stopServerButton != null) stopServerButton.Visible = visible;
+    }
+
+    private bool ReadConfiguredTestMode()
+    {
+        try
+        {
+            string configPath = FindHeartbeatConfig();
+            if (!File.Exists(configPath)) return false;
+            HeartbeatConfig config = s7Help.ReadHeartbeatConfig(configPath);
+            return config != null && config.TestMode;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private void StartHeartbeatMonitor(object sender, EventArgs args)

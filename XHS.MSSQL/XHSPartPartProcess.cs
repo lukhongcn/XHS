@@ -170,7 +170,7 @@ namespace XHS.MSSQL
             string statusId)
         {
             string queryString =
-                "select top 1 partprocess.id,partprocess.partno_id,partprocess.processno,partprocess.statusid " +
+                "select top 1 partprocess.id,partprocess.moduleid,partprocess.partno_id,partprocess.processno,partprocess.statusid " +
                 "from tb_partprocess partprocess " +
                 "where partprocess.partno_id=@PartNoId " +
                 "and partprocess.processid=@ProcessId " +
@@ -387,6 +387,7 @@ end";
             return new XHSPartPartProcessInfo
             {
                 Id = row.IsNull("id") ? (int?)null : Convert.ToInt32(row["id"]),
+                ModuleId = row.IsNull("moduleid") ? null : Convert.ToString(row["moduleid"]),
                 PartNo_Id = row.IsNull("partno_id") ? null : Convert.ToString(row["partno_id"]),
                 ProcessNo = row.IsNull("processno") ? (int?)null : Convert.ToInt32(row["processno"]),
                 StatusId = row.IsNull("statusid") ? null : Convert.ToString(row["statusid"])

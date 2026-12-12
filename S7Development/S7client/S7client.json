@@ -3,6 +3,7 @@
   "heartbeatTimeoutSeconds": 5,
   "enablePLCResultProcessor": true,
   "testMode": false,
+  "allowDatabaseAccessInTestMode": false,
   "testPlcIpWhitelist": ["127.0.0.1", "localhost", "::1"],
   "communication": {
     "connectTimeoutMs": 3000,
@@ -21,7 +22,8 @@
   },
   "plc": [
     {
-      "ip": "192.168.0.150",
+      "moduleId": "SQSD",
+      "ip": "192.168.30.150",
       "rack": 0,
       "slot": 1,
       "db": 50,
