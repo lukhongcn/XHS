@@ -13,5 +13,6 @@ namespace ModuleWorkFlow
 
     public partial class Default
     {
+        protected global::ModuleWorkFlow.Controls.LeftMenu Navigation;
     }
 }

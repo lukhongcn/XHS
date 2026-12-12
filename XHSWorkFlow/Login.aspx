@@ -1,11 +1,13 @@
-﻿<%@ Page language="c#" Codebehind="Login.aspx.cs" AutoEventWireup="false" Inherits="ModuleWorkFlow.Login" %>
+﻿<%@ Page language="c#" CodePage="65001" Codebehind="Login.aspx.cs" AutoEventWireup="false" Inherits="ModuleWorkFlow.Login" %>
 <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN" >
 <HTML>
 	<HEAD>
-		<title>AMDP</title>
+		<title>金鸿顺追溯系统 - 登录</title>
+        <link rel="icon" type="image/x-icon" href="images/jinhs.ico" />
 		<meta name="vs_targetSchema" content="http://schemas.microsoft.com/intellisense/ie5">
+	<link rel="stylesheet" href="css/xhs-theme.css" />
 	</HEAD>
-	<body>
+	<body class="xhs-login">
 		<form id="Form1" method="post" runat="server">
 		<br>
 			<br>
@@ -13,14 +15,14 @@
             <br>
 			<br>
 			<br>
-			<table border="1" align="center" cellpadding="40" cellspacing="0" >
+			<table class="login-panel" align="center" cellpadding="40" cellspacing="0" >
 		    <tr>
     <td>
 			<table border="0" id="11" align="center" cellpadding="1" cellspacing="1">
 			<tr align="center" valign="middle">
-             <td colspan="2" ><img src="images/wtclogo.png" width="198" height="65" align="left"></td></tr>
+             <td colspan="2" align="center"><img src="images/jinhs-blue.png" width="169" height="70" alt="金鸿顺" /></td></tr>
 				<tr align="center" valign="middle">
-					<td colspan="2"><DIV align="center" class="mainTitle" ><B>系统登录</B></DIV>
+					<td colspan="2"><DIV align="center" class="mainTitle" ><B>金鸿顺追溯系统登录</B></DIV>
 					</td>
 				</tr>
 				<tr>

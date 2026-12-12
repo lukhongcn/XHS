@@ -120,6 +120,19 @@
       <DependentUpon>UserView.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
     </Compile>
+    <Compile Include="Controls\LeftMenu.ascx.cs">
+      <DependentUpon>LeftMenu.ascx</DependentUpon>
+    </Compile>
+    <Compile Include="Controls\LeftMenu.ascx.designer.cs">
+      <DependentUpon>LeftMenu.ascx</DependentUpon>
+    </Compile>
+    <Content Include="Controls\LeftMenu.ascx" />
+    <Content Include="css\xhs-menu.css" />
+    <Content Include="css\xhs-theme.css" />
+    <Content Include="images\jinhs.ico" />
+    <Content Include="images\jinhs-white.png" />
+    <Content Include="images\jinhs-blue.png" />
+    <Content Include="js\xhs-menu.js" />
     <Compile Include="Controls\newLeft.aspx.cs">
       <DependentUpon>newLeft.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
