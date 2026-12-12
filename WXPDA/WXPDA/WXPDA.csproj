@@ -14,5 +14,7 @@
     <None Update="Data\pressed-bushing-master.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Data\wxpda-ui.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Data\wxpda-settings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Data\ui-theme.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Data\ui-layout.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

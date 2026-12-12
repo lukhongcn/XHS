@@ -1,0 +1,25 @@
+{
+  "shell": {
+    "title": "压装村套生产",
+    "windowSizePercent": 90,
+    "roundedWindow": true,
+    "headerHeight": 52,
+    "stepsHeight": 62,
+    "footerHeight": 48,
+    "contentPadding": 16,
+    "sectionGap": 14,
+    "cornerRadius": 10
+  },
+  "mainContent": {
+    "rightPanelMinWidth": 316,
+    "compactWidth": 1100,
+    "customerPercent": 28
+  },
+  "regions": {
+    "scanPanelHeight": 128,
+    "statusPanelHeight": 88,
+    "statusWidth": 47,
+    "gridToolbarHeight": 56,
+    "gridRowHeight": 40
+  }
+}
