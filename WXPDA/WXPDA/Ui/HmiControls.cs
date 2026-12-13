@@ -174,9 +174,17 @@ internal sealed class HmiButton : Button
         g.Clear(BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var shape = HmiArt.Rounded(new RectangleF(1, 1, Width - 2, Height - 2), Radius);
-        using var pen = new Pen(Edge);
-        using var brush = new SolidBrush(!Enabled ? Color.FromArgb(185, Surface) :
-            hover ? ControlPaint.Light(Surface, 0.12f) : Surface);
+        bool enabled = Enabled;
+        Color disabledSurface = Color.FromArgb(229, 231, 235);
+        Color disabledEdge = Color.FromArgb(156, 163, 175);
+        Color disabledContent = Color.FromArgb(107, 114, 128);
+        Color surface = enabled
+            ? hover ? ControlPaint.Light(Surface, 0.12f) : Surface
+            : disabledSurface;
+        Color edge = enabled ? Edge : disabledEdge;
+        Color content = enabled ? ForeColor : disabledContent;
+        using var pen = new Pen(edge);
+        using var brush = new SolidBrush(surface);
         g.FillPath(brush, shape);
         g.DrawPath(pen, shape);
         int iconSize = Math.Min(Font.Height, Height * 2 / 3);
@@ -184,10 +192,10 @@ internal sealed class HmiButton : Button
         int x = Math.Max(1, (Width - total) / 2);
         if (total <= Width)
         {
-            HmiArt.Draw(g, Icon, new Rectangle(x, (Height - iconSize) / 2, iconSize, iconSize), ForeColor);
+            HmiArt.Draw(g, Icon, new Rectangle(x, (Height - iconSize) / 2, iconSize, iconSize), content);
             x += iconSize * 4 / 3;
         }
-        TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, Width - x, Height), ForeColor,
+        TextRenderer.DrawText(g, Text, Font, new Rectangle(x, 0, Width - x, Height), content,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         if (Focused && ShowFocusCues) ControlPaint.DrawFocusRectangle(g, Rectangle.Inflate(ClientRectangle, -4, -4));
     }

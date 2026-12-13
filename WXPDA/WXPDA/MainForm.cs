@@ -31,7 +31,7 @@ public sealed partial class MainForm : Form
     private readonly WxpdaPartMasterService partMasterService = new();
     private readonly WxpdaFailureService failureService = new();
     private readonly WxpdaScanService scanService = new();
-    private readonly HmiButton startProcessingButton = new() { Icon = HmiIcon.Play };
+    private readonly HmiButton startProcessingButton = new() { Icon = HmiIcon.Play, Enabled = false };
     private readonly List<WxpdaScanDraft> scanDrafts = new();
     private readonly Label scanPromptLabel = new();
     private readonly Label customerRawValue = new();
@@ -44,9 +44,9 @@ public sealed partial class MainForm : Form
     private readonly string bindingTaskId = Guid.NewGuid().ToString("D");
     private bool productMasterResolved;
     private bool partMasterLookupInProgress;
+    private bool chassisPartCodeConfirmed;
     private int currentGridRowIndex = -1;
     private WxpdaPartMasterItem? currentProductMaster;
-    private WxpdaPartMasterItem? currentPartCodeItem;
     private readonly Dictionary<string, int> scannedChildCounts = new(StringComparer.OrdinalIgnoreCase);
 
     public MainForm()
@@ -208,7 +208,7 @@ public sealed partial class MainForm : Form
 
                 productMasterResolved = true;
                 currentProductMaster = lookup.Item;
-                currentPartCodeItem = null;
+                chassisPartCodeConfirmed = false;
                 scannedChildCounts.Clear();
                 scanDrafts.Clear();
                 startProcessingButton.Enabled = false;
@@ -219,9 +219,9 @@ public sealed partial class MainForm : Form
                     25,
                     WxpdaBarcodeRule.RuleName,
                     "Product");
-                statusLabel.Text = $"产品主数据已找到（来源：{lookup.Source}），等待下一次扫描";
+                statusLabel.Text = "产品主数据已找到，等待下一次扫描";
                 statusLabel.ForeColor = uiTheme.Success;
-                scanPromptLabel.Text = "请扫描钢印日期";
+                scanPromptLabel.Text = "请扫描车架钢印日期";
                 barcodeInput.Clear();
                 barcodeInput.Focus();
                 return;
@@ -296,7 +296,7 @@ public sealed partial class MainForm : Form
             operationHistory.Items.Insert(0, $"{DateTime.Now:HH:mm:ss}  钢印批次号：{value}");
             statusLabel.Text = $"钢印批次号已录入：{value}，等待下一次扫描";
             statusLabel.ForeColor = uiTheme.Success;
-            scanPromptLabel.Text = "请扫描零件码";
+            scanPromptLabel.Text = "请扫描车架零件号";
             barcodeInput.Clear();
             barcodeInput.Focus();
             return;
@@ -309,33 +309,40 @@ public sealed partial class MainForm : Form
             && currentGridRowIndex >= 0
             && !string.IsNullOrWhiteSpace(GetGridCellValue(currentGridRowIndex, "steelBatchNo")))
         {
-            if (currentPartCodeItem != null)
+            if (chassisPartCodeConfirmed)
             {
                 await SaveFailureAsync(
                     value,
                     "PART",
-                    "InvalidScanOrder",
-                    "当前零件码已确认，请先扫描对应的衬套二维码。",
+                    "DuplicateChassisPartCode",
+                    "车架零件号已确认，请直接连续扫描衬套二维码。",
                     "PartCode",
                     null,
                     "WXPDA零件码",
                     value,
                     null);
-                statusLabel.Text = "当前零件码已确认，请先扫描衬套二维码";
+                statusLabel.Text = "车架零件号已确认，请直接扫描衬套二维码";
                 statusLabel.ForeColor = uiTheme.Error;
                 barcodeInput.SelectAll();
                 barcodeInput.Focus();
                 return;
             }
 
-            WxpdaPartMasterItem? partCodeItem = FindChildPart(currentProductMaster, value);
-            if (partCodeItem == null)
+            bool isCurrentChassisPart = string.Equals(
+                    currentProductMaster.JhsPartNo,
+                    value,
+                    StringComparison.OrdinalIgnoreCase)
+                || string.Equals(
+                    currentProductMaster.CustomerMaterialNo,
+                    value,
+                    StringComparison.OrdinalIgnoreCase);
+            if (!isCurrentChassisPart)
             {
                 await SaveFailureAsync(
                     value,
                     "PART",
                     "PartCodeNotFound",
-                    "扫描的零件码不在当前产品主数据的衬套清单中。",
+                    "扫描的车架零件号与当前车架二维码不匹配。",
                     "PartCode",
                     null,
                     "WXPDA零件码",
@@ -344,8 +351,8 @@ public sealed partial class MainForm : Form
                 statusLabel.Text = $"零件码不符合当前产品：{value}";
                 statusLabel.ForeColor = uiTheme.Error;
                 MessageBox.Show(
-                    $"零件码不在当前产品的衬套清单中：\n{value}",
-                    "零件码不匹配",
+                    $"车架零件号与当前车架二维码不匹配：\n{value}",
+                    "车架零件号不匹配",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
                 barcodeInput.SelectAll();
@@ -353,12 +360,7 @@ public sealed partial class MainForm : Form
                 return;
             }
 
-            currentPartCodeItem = partCodeItem;
-            string partCode = GetPartMasterKey(partCodeItem, value);
-            int requiredQuantity = Math.Max(1, partCodeItem.ComponentQuantity ?? 1);
-            int scannedQuantity = scannedChildCounts.TryGetValue(partCode, out int currentCount)
-                ? currentCount
-                : 0;
+            chassisPartCodeConfirmed = true;
             AddScanDraft(
                 "PART",
                 value,
@@ -367,10 +369,11 @@ public sealed partial class MainForm : Form
                 "PartCode");
             operationHistory.Items.Insert(
                 0,
-                $"{DateTime.Now:HH:mm:ss}  [WXPDA零件码] {value}（已绑定 {scannedQuantity}/{requiredQuantity}）");
-            statusLabel.Text = $"零件码已匹配：{value}，请扫描衬套二维码";
+                $"{DateTime.Now:HH:mm:ss}  [车架零件号] {value}");
+            statusLabel.Text = $"车架零件号已确认：{value}，请连续扫描衬套二维码";
             statusLabel.ForeColor = uiTheme.Success;
-            scanPromptLabel.Text = "请扫描衬套二维码";
+            scanPromptLabel.Text = "请连续扫描衬套二维码";
+            UpdateStartProcessingState();
             barcodeInput.Clear();
             barcodeInput.Focus();
             return;
@@ -387,16 +390,40 @@ public sealed partial class MainForm : Form
                     value,
                     "PART",
                     "InvalidScanOrder",
-                    "请先扫描钢印批次号和零件码，再扫描衬套二维码。",
+                    "请先扫描车架钢印和车架零件号，再扫描衬套二维码。",
                     "Bushing",
                     null,
                     decoded.RuleName,
                     decoded.MaterialNo,
                     decoded.BatchNo);
-                statusLabel.Text = "请先扫描钢印批次号和零件码，再扫描衬套二维码";
+                statusLabel.Text = "请先扫描车架钢印和车架零件号，再扫描衬套二维码";
                 statusLabel.ForeColor = uiTheme.Error;
                 MessageBox.Show(
-                    "请先扫描钢印批次号和零件码，再扫描衬套二维码。",
+                    "请先扫描车架钢印和车架零件号，再扫描衬套二维码。",
+                    "扫描顺序错误",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                barcodeInput.SelectAll();
+                barcodeInput.Focus();
+                return;
+            }
+
+            if (!chassisPartCodeConfirmed)
+            {
+                await SaveFailureAsync(
+                    value,
+                    "BUSHING",
+                    "MissingPartCode",
+                    "请先扫描车架零件号，再扫描衬套二维码。",
+                    "Bushing",
+                    null,
+                    decoded.RuleName,
+                    decoded.MaterialNo,
+                    decoded.BatchNo);
+                statusLabel.Text = "请先扫描车架零件号，再扫描衬套二维码";
+                statusLabel.ForeColor = uiTheme.Error;
+                MessageBox.Show(
+                    "请先扫描车架零件号，再扫描衬套二维码。",
                     "扫描顺序错误",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
@@ -406,62 +433,6 @@ public sealed partial class MainForm : Form
             }
 
             WxpdaPartMasterItem? child = FindChildPart(currentProductMaster, decoded.MaterialNo);
-            if (currentPartCodeItem == null)
-            {
-                if (child != null)
-                {
-                    string repeatedChildKey = GetPartMasterKey(child, decoded.MaterialNo);
-                    int repeatedRequiredQuantity = Math.Max(1, child.ComponentQuantity ?? 1);
-                    int repeatedScannedQuantity = scannedChildCounts.TryGetValue(repeatedChildKey, out int repeatedCount)
-                        ? repeatedCount
-                        : 0;
-                    if (repeatedScannedQuantity >= repeatedRequiredQuantity)
-                    {
-                        await SaveFailureAsync(
-                            value,
-                            "BUSHING",
-                            "ChildQuantityExceeded",
-                            $"衬套已达到配方数量：{repeatedScannedQuantity}/{repeatedRequiredQuantity}，不允许继续扫描。",
-                            "Bushing",
-                            null,
-                            decoded.RuleName,
-                            decoded.MaterialNo,
-                            decoded.BatchNo);
-                        statusLabel.Text = $"衬套数量已达到配方数量：{repeatedScannedQuantity}/{repeatedRequiredQuantity}";
-                        statusLabel.ForeColor = uiTheme.Error;
-                        MessageBox.Show(
-                            $"衬套 {decoded.MaterialNo} 已达到配方数量 {repeatedRequiredQuantity}，不能继续扫描。",
-                            "衬套数量超限",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Warning);
-                        barcodeInput.SelectAll();
-                        barcodeInput.Focus();
-                        return;
-                    }
-                }
-
-                await SaveFailureAsync(
-                    value,
-                    "BUSHING",
-                    "MissingPartCode",
-                    "请先扫描零件码，再扫描衬套二维码。",
-                    "Bushing",
-                    null,
-                    decoded.RuleName,
-                    decoded.MaterialNo,
-                    decoded.BatchNo);
-                statusLabel.Text = "请先扫描零件码，再扫描衬套二维码";
-                statusLabel.ForeColor = uiTheme.Error;
-                MessageBox.Show(
-                    "请先扫描零件码，再扫描衬套二维码。",
-                    "扫描顺序错误",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                barcodeInput.SelectAll();
-                barcodeInput.Focus();
-                return;
-            }
-
             if (child == null)
             {
                 await SaveFailureAsync(
@@ -479,32 +450,6 @@ public sealed partial class MainForm : Form
                 MessageBox.Show(
                     $"衬套零件号不在当前产品的衬套清单中：\n{decoded.MaterialNo}",
                     "衬套不匹配",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-                barcodeInput.SelectAll();
-                barcodeInput.Focus();
-                return;
-            }
-
-            string selectedPartKey = GetPartMasterKey(currentPartCodeItem, string.Empty);
-            string scannedPartKey = GetPartMasterKey(child, decoded.MaterialNo);
-            if (!string.Equals(selectedPartKey, scannedPartKey, StringComparison.OrdinalIgnoreCase))
-            {
-                await SaveFailureAsync(
-                    value,
-                    "BUSHING",
-                    "PartCodeMismatch",
-                    $"衬套二维码与当前零件码不匹配：{selectedPartKey}。",
-                    "Bushing",
-                    null,
-                    decoded.RuleName,
-                    decoded.MaterialNo,
-                    decoded.BatchNo);
-                statusLabel.Text = $"衬套与当前零件码不匹配：{selectedPartKey}";
-                statusLabel.ForeColor = uiTheme.Error;
-                MessageBox.Show(
-                    $"当前零件码为 {selectedPartKey}，不能扫描 {decoded.MaterialNo} 的衬套。",
-                    "衬套与零件码不匹配",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
                 barcodeInput.SelectAll();
@@ -557,16 +502,9 @@ public sealed partial class MainForm : Form
                 : $"衬套已匹配并填入：{decoded.MaterialNo}，等待下一次扫描";
             UpdateStartProcessingState();
             statusLabel.ForeColor = uiTheme.Success;
-            bool currentPartCompleted = scannedQuantity + 1 >= requiredQuantity;
-            if (currentPartCompleted)
-            {
-                currentPartCodeItem = null;
-            }
             scanPromptLabel.Text = startProcessingButton.Enabled
                 ? "配方已完成，请开始加工"
-                : currentPartCompleted
-                    ? "请扫描下一个零件码"
-                    : "请继续扫描衬套二维码";
+                : "请继续扫描衬套二维码";
             barcodeInput.Clear();
             barcodeInput.Focus();
             return;
@@ -599,13 +537,13 @@ public sealed partial class MainForm : Form
         productMasterResolved = false;
         currentGridRowIndex = -1;
         currentProductMaster = null;
-        currentPartCodeItem = null;
+        chassisPartCodeConfirmed = false;
         scannedChildCounts.Clear();
         scanDrafts.Clear();
         startProcessingButton.Enabled = false;
         ResetCustomerSummary();
-        scanPromptLabel.Text = "请扫描成品标签";
-        statusLabel.Text = "就绪，请扫描成品标签";
+        scanPromptLabel.Text = "请扫描车架二维码";
+        statusLabel.Text = "就绪，请扫描车架二维码";
         statusLabel.ForeColor = uiTheme.Success;
         barcodeInput.Focus();
     }
@@ -619,13 +557,13 @@ public sealed partial class MainForm : Form
         productMasterResolved = false;
         currentGridRowIndex = -1;
         currentProductMaster = null;
-        currentPartCodeItem = null;
+        chassisPartCodeConfirmed = false;
         scannedChildCounts.Clear();
         scanDrafts.Clear();
         startProcessingButton.Enabled = false;
         ResetCustomerSummary();
         scanPromptLabel.Text = operation == InboundOperation
-            ? "请扫描成品标签"
+            ? "请扫描车架二维码"
             : $"请扫描{operation}";
         foreach (var button in menuButtons.Values)
         {
@@ -644,7 +582,7 @@ public sealed partial class MainForm : Form
     private void ShowHelp()
     {
         MessageBox.Show(
-            "操作方式：\n\n1. 扫描或输入成品标签，按 Enter 确认。\n2. 依次扫描钢印批次、零件码和衬套二维码。\n3. 按 Esc 重置当前输入和作业，已显示的明细会保留。\n4. 按 F1 查看本提示。",
+            "操作方式：\n\n1. 扫描或输入车架二维码，按 Enter 确认。\n2. 依次扫描车架钢印、车架零件号。\n3. 连续扫描 BA、BB、BC 等衬套二维码，系统按配方自动校验数量。\n4. 按 Esc 重置当前输入和作业，已显示的明细会保留。\n5. 按 F1 查看本提示。",
             "WXPDA 操作提示",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
@@ -743,9 +681,10 @@ public sealed partial class MainForm : Form
             }
         }
 
-        string bushingPartNo = !string.IsNullOrWhiteSpace(child.ErpPartNo)
-            ? child.ErpPartNo
-            : child.JhsPartNo ?? child.CustomerMaterialNo ?? decoded.MaterialNo;
+        string bushingPartNo = child.JhsPartNo
+            ?? child.CustomerMaterialNo
+            ?? child.ErpPartNo
+            ?? decoded.MaterialNo;
 
         scanResultsGrid.Rows[currentGridRowIndex].Cells["bushingPartNo"].Value = bushingPartNo;
         scanResultsGrid.Rows[currentGridRowIndex].Cells["bushingSupplierCode"].Value = decoded.SupplierCode;
@@ -818,6 +757,7 @@ public sealed partial class MainForm : Form
         if (!productMasterResolved
             || currentProductMaster == null
             || currentGridRowIndex < 0
+            || !chassisPartCodeConfirmed
             || string.IsNullOrWhiteSpace(GetGridCellValue(currentGridRowIndex, "steelBatchNo")))
         {
             return false;
@@ -826,7 +766,7 @@ public sealed partial class MainForm : Form
         List<WxpdaPartMasterItem> recipeItems = GetRecipeItems(currentProductMaster).ToList();
         if (recipeItems.Count == 0)
         {
-            return false;
+            return true;
         }
 
         return recipeItems.All(item =>

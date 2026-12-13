@@ -227,7 +227,7 @@ public sealed partial class MainForm
         }
         Item(clockLabel, "", uiTheme.OnPrimary);
         Item(device, $"设备  {Environment.MachineName}", uiTheme.OnPrimary);
-        Item(mes, "MES  未检测", uiTheme.OnPrimary);
+        Item(mes, "PLC  未检测", uiTheme.OnPrimary);
         Item(network, "", uiTheme.OnPrimary);
         info.Resize += (_, _) => info.Padding = new Padding(0, Math.Max(0, (info.Height - clockLabel.Font.Height) / 2), 0, 0);
         bar.Controls.Add(info, 3, 0);
@@ -255,7 +255,7 @@ public sealed partial class MainForm
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         bool stamped = productMasterResolved && !string.IsNullOrWhiteSpace(GetGridCellValue(currentGridRowIndex, "steelBatchNo"));
-        bool partCodeSelected = currentPartCodeItem != null;
+        bool partCodeSelected = chassisPartCodeConfirmed;
         int active = saved
             ? 5
             : IsRecipeComplete()
@@ -267,7 +267,7 @@ public sealed partial class MainForm
                         : productMasterResolved
                             ? 1
                             : 0;
-        string[] titles = { "扫描成品标签", "扫描钢印批次", "扫描零件码", "扫描衬套 (0–5)", "完成作业" };
+        string[] titles = { "扫描车架二维码", "扫描车架钢印", "扫描车架零件号", "连续扫描衬套二维码", "完成作业" };
         int unit = steps.Width / titles.Length;
         int cy = steps.Height / 2;
         int d = Math.Min(steps.Height * 2 / 3, Px(compact ? 26 : 38));
@@ -325,8 +325,8 @@ public sealed partial class MainForm
         cancelScanButton.Text = "取消";
         cancelScanButton.BackColor = PaleBlue;
         cancelScanButton.Surface = Paper;
-        cancelScanButton.ForeColor = Navy;
-        cancelScanButton.Edge = Border;
+        cancelScanButton.ForeColor = Blue;
+        cancelScanButton.Edge = Blue;
         cancelScanButton.Radius = startProcessingButton.Radius;
         cancelScanButton.Margin = new Padding(Px(10), 0, 0, 0);
         hints.SetToolTip(cancelScanButton, "取消当前未提交的扫码作业，保留已显示的明细（Esc）");
@@ -405,7 +405,7 @@ public sealed partial class MainForm
         Metric(2, "剩余数量", HmiIcon.Bookmark, remainingQuantityValue);
         var feedback = Card(Paper, Paper, Border, 4);
         feedback.Margin = new Padding(Px(8), 0, 0, 0);
-        Caption("就绪，请扫描成品标签", uiTheme.TitleFontSize, uiTheme.Success, statusLabel, ContentAlignment.MiddleCenter);
+        Caption("就绪，请扫描车架二维码", uiTheme.TitleFontSize, uiTheme.Success, statusLabel, ContentAlignment.MiddleCenter);
         feedback.Controls.Add(statusLabel);
         void Style()
         {
@@ -584,7 +584,7 @@ public sealed partial class MainForm
         }
         TextRenderer.DrawText(e.Graphics, "暂无绑定记录", title, new Rectangle(0, y, w, title.Height), HmiMutedText, TextFormatFlags.HorizontalCenter);
         if (showHint)
-            TextRenderer.DrawText(e.Graphics, "请先扫描成品标签，再按提示扫描钢印、零件码和衬套", caption,
+            TextRenderer.DrawText(e.Graphics, "请先扫描车架二维码，再按提示扫描钢印、零件号和衬套二维码", caption,
                 new Rectangle(0, y + title.Height + Px(6), w, caption.Height), HmiMutedText, TextFormatFlags.HorizontalCenter);
     }
 

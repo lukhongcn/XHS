@@ -320,14 +320,14 @@ internal sealed class WxpdaSettings
 internal sealed class WxpdaPartMasterApiSettings
 {
     public string BaseUrl { get; set; } = "http://localhost";
-    public string Path { get; set; } = "/XHS/api/partmaster/PartMaster.asmx/GetPartMasterInfo";
+    public string Path { get; set; } = "/api/partmaster/PartMaster.asmx/GetPartMasterInfo";
     public string CustomerAbbr { get; set; } = "FZXHS";
 }
 
 internal sealed class WxpdaFailureApiSettings
 {
     public string BaseUrl { get; set; } = "http://localhost";
-    public string Path { get; set; } = "/XHS/api/scan/LabelBindingFailure.asmx/SaveFailure";
+    public string Path { get; set; } = "/api/scan/LabelBindingFailure.asmx/SaveFailure";
     public string OperatorName { get; set; } = "admin";
     public string DeviceInfo { get; set; } = "WXPDA";
     public string? ClientIp { get; set; }
@@ -336,7 +336,7 @@ internal sealed class WxpdaFailureApiSettings
 internal sealed class WxpdaScanApiSettings
 {
     public string BaseUrl { get; set; } = "http://localhost";
-    public string Path { get; set; } = "/XHS/api/scan/LabelBindingScan.asmx/SaveScan";
+    public string Path { get; set; } = "/api/scan/LabelBindingScan.asmx/SaveScan";
     public string OperatorName { get; set; } = "admin";
     public string DeviceInfo { get; set; } = "WXPDA";
     public string? ClientIp { get; set; }
