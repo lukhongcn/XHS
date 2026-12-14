@@ -40,6 +40,8 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Program.cs" />
+    <Compile Include="PurchaseOrderParserTests.cs" />
+    <Compile Include="PurchaseOrderXlsParserTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
@@ -53,6 +55,10 @@
     <ProjectReference Include="..\Model\Model.csproj">
       <Project>{731D059A-6CCF-46C2-93D8-E94EE4905933}</Project>
       <Name>XHS.Model</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\XHS.Service\XHS.Service.csproj">
+      <Project>{A9CFB7A9-1D91-4D62-BD74-9D6D0E1C9D3A}</Project>
+      <Name>XHS.Service</Name>
     </ProjectReference>
     <ProjectReference Include="..\Utility\Utility.csproj">
       <Project>{421F17D9-9D55-4E8E-A292-3857605AE16D}</Project>

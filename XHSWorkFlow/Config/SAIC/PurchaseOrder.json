@@ -1,0 +1,23 @@
+{
+  "CustomerAbbr": "SQ",
+  "ParserName": "SAIC",
+  "ParserVersion": "1.0",
+  "DetectionTokens": [ "SEP", "上汽", "SAIC" ],
+  "PurchaseOrderNumberPattern": "(?<!\\d)\\d{10}(?!\\d)",
+  "OrderTypePattern": "\\bSEP\\b",
+  "ItemRowPattern": "^(?<line>\\d{4})0(?<part>\\d{8})",
+  "SupplierPattern": "苏州金鸿顺[^\\r\\n]*",
+  "VersionPattern": "Version\\s*[:：]?\\s*(\\d+)",
+  "AgreementPattern": "框架协议号[^0-9]*(\\d+)",
+  "DockAddressLabel": "收货道口地址",
+  "CompactDatePattern": "(?<!\\d)(20\\d{6})(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?",
+  "LineTolerance": 2.5,
+  "DescriptionSearchRange": 22,
+  "Description": { "MinX": 110, "MaxX": 235 },
+  "DeliveryQuantity": { "MinX": 235, "MaxX": 300 },
+  "ReceivedQuantity": { "MinX": 300, "MaxX": 375 },
+  "Unit": { "MinX": 375, "MaxX": 408 },
+  "PackageQuantity": { "MinX": 408, "MaxX": 458 },
+  "ContainerQuantity": { "MinX": 458, "MaxX": 510 },
+  "DockAddress": { "MinX": 170, "MaxX": 315 }
+}

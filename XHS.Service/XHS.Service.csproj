@@ -35,8 +35,25 @@
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Data" />
+    <Reference Include="System.Runtime.Serialization" />
+    <Reference Include="System.Xml" />
     <Reference Include="System.Web" />
     <Reference Include="System.Web.Extensions" />
+    <Reference Include="NPOI">
+      <HintPath>..\lib\NPOI\NPOI.dll</HintPath>
+    </Reference>
+    <Reference Include="NPOI.OOXML">
+      <HintPath>..\lib\NPOI\NPOI.OOXML.dll</HintPath>
+    </Reference>
+    <Reference Include="NPOI.OpenXml4Net">
+      <HintPath>..\lib\NPOI\NPOI.OpenXml4Net.dll</HintPath>
+    </Reference>
+    <Reference Include="NPOI.OpenXmlFormats">
+      <HintPath>..\lib\NPOI\NPOI.OpenXmlFormats.dll</HintPath>
+    </Reference>
+    <Reference Include="ICSharpCode.SharpZipLib">
+      <HintPath>..\lib\NPOI\ICSharpCode.SharpZipLib.dll</HintPath>
+    </Reference>
   </ItemGroup>
   <ItemGroup>
     <Compile Include="ApiBindingRuntime.cs" />
@@ -50,11 +67,66 @@
     <Compile Include="Formatter\FormatterFactory.cs" />
     <Compile Include="Formatter\ICodeFormatter.cs" />
     <Compile Include="PDAWorkFlowJsonRuntime.cs" />
+    <Compile Include="PurchaseOrder\PdfTextElement.cs" />
+    <Compile Include="PurchaseOrder\PdfTextLine.cs" />
+    <Compile Include="PurchaseOrder\PdfPageText.cs" />
+    <Compile Include="PurchaseOrder\PurchaseOrderDocument.cs" />
+    <Compile Include="PurchaseOrder\PdfDocumentReader.cs" />
+    <Compile Include="PurchaseOrder\IPurchaseOrderParser.cs" />
+    <Compile Include="PurchaseOrder\PurchaseOrderParserRegistry.cs" />
+    <Compile Include="PurchaseOrder\CoordinatePurchaseOrderParser.cs" />
+    <Compile Include="PurchaseOrder\PurchaseOrderLayoutConfig.cs" />
+    <Compile Include="PurchaseOrder\PurchaseOrderConfigLoader.cs" />
+    <Compile Include="PurchaseOrder\PurchaseOrderExcelLayoutConfig.cs" />
+    <Compile Include="PurchaseOrder\PurchaseOrderExcelConfigLoader.cs" />
+    <Compile Include="PurchaseOrder\ExcelCellValue.cs" />
+    <Compile Include="PurchaseOrder\PurchaseOrderExcelDocument.cs" />
+    <Compile Include="PurchaseOrder\XlsPurchaseOrderReader.cs" />
+    <Compile Include="PurchaseOrder\XlsPurchaseOrderParser.cs" />
     <Compile Include="SerialNumber\DailySerialNumberGenerator.cs" />
     <Compile Include="ServiceMarker.cs" />
     <Compile Include="UserFieldValuesStore.cs" />
     <Compile Include="WebFormsJsonRuntime.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="Microsoft.Bcl.HashCode">
+      <HintPath>$(USERPROFILE)\.nuget\packages\microsoft.bcl.hashcode\1.1.1\lib\net461\Microsoft.Bcl.HashCode.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Buffers">
+      <HintPath>$(USERPROFILE)\.nuget\packages\system.buffers\4.5.1\lib\net461\System.Buffers.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Memory">
+      <HintPath>$(USERPROFILE)\.nuget\packages\system.memory\4.5.5\lib\net461\System.Memory.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Runtime.CompilerServices.Unsafe">
+      <HintPath>$(USERPROFILE)\.nuget\packages\system.runtime.compilerservices.unsafe\4.5.3\lib\net461\System.Runtime.CompilerServices.Unsafe.dll</HintPath>
+    </Reference>
+    <Reference Include="System.ValueTuple">
+      <HintPath>$(USERPROFILE)\.nuget\packages\system.valuetuple\4.5.0\lib\net47\System.ValueTuple.dll</HintPath>
+    </Reference>
+    <Reference Include="UglyToad.PdfPig">
+      <HintPath>$(USERPROFILE)\.nuget\packages\pdfpig\0.1.9\lib\net471\UglyToad.PdfPig.dll</HintPath>
+    </Reference>
+    <Reference Include="UglyToad.PdfPig.Core">
+      <HintPath>$(USERPROFILE)\.nuget\packages\pdfpig\0.1.9\lib\net471\UglyToad.PdfPig.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="UglyToad.PdfPig.DocumentLayoutAnalysis">
+      <HintPath>$(USERPROFILE)\.nuget\packages\pdfpig\0.1.9\lib\net471\UglyToad.PdfPig.DocumentLayoutAnalysis.dll</HintPath>
+    </Reference>
+    <Reference Include="UglyToad.PdfPig.Fonts">
+      <HintPath>$(USERPROFILE)\.nuget\packages\pdfpig\0.1.9\lib\net471\UglyToad.PdfPig.Fonts.dll</HintPath>
+    </Reference>
+    <Reference Include="UglyToad.PdfPig.Package">
+      <HintPath>$(USERPROFILE)\.nuget\packages\pdfpig\0.1.9\lib\net471\UglyToad.PdfPig.Package.dll</HintPath>
+    </Reference>
+    <Reference Include="UglyToad.PdfPig.Tokenization">
+      <HintPath>$(USERPROFILE)\.nuget\packages\pdfpig\0.1.9\lib\net471\UglyToad.PdfPig.Tokenization.dll</HintPath>
+    </Reference>
+    <Reference Include="UglyToad.PdfPig.Tokens">
+      <HintPath>$(USERPROFILE)\.nuget\packages\pdfpig\0.1.9\lib\net471\UglyToad.PdfPig.Tokens.dll</HintPath>
+    </Reference>
+    <PackageReference Include="PdfPig" Version="0.1.9" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Model\Model.csproj">
