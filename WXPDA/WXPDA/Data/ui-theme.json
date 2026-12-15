@@ -1,0 +1,29 @@
+{
+  "colors": {
+    "pageBackground": "#F5F7FB",
+    "headerBackground": "#142D52",
+    "primary": "#0866E8",
+    "success": "#16A34A",
+    "error": "#DC2626",
+    "warning": "#F59E0B",
+    "textPrimary": "#102A50",
+    "textMuted": "#546783",
+    "cardBackground": "#FFFFFF",
+    "border": "#D2E1F7",
+    "inputBackground": "#FFFBDC",
+    "secondarySurface": "#E3EFFF",
+    "gridHeaderBackground": "#E5EEFA",
+    "gridSelectionBackground": "#E0EDF9",
+    "onPrimary": "#FFFFFF",
+    "accent": "#5CC7FF"
+  },
+  "typography": {
+    "fontFamily": "Microsoft YaHei UI",
+    "bodySize": 10,
+    "sectionSize": 12,
+    "scanInputSize": 19,
+    "gridSize": 11,
+    "titleSize": 16,
+    "valueSize": 20
+  }
+}

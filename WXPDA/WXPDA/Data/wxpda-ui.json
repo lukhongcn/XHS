@@ -2,46 +2,46 @@
   "dataGrids": [
     {
       "name": "scanResults",
-      "title": "保存的資料",
+      "title": "保存的资料",
       "columns": [
         {
           "field": "steelBatchNo",
-          "header": "鋼印批次號",
+          "header": "钢印批次号",
           "sortNo": 10
         },
         {
           "field": "productPartNo",
-          "header": "零件號",
+          "header": "零件号",
           "sortNo": 20
         },
         {
           "field": "productBatchNo",
-          "header": "批次號",
+          "header": "批次号",
           "sortNo": 30
         },
         {
           "field": "serialNo",
-          "header": "流水號",
+          "header": "流水号",
           "sortNo": 40
         },
         {
           "field": "traceCode",
-          "header": "精確追溯碼",
+          "header": "精确追溯码",
           "sortNo": 50
         },
         {
           "field": "bushingPartNo",
-          "header": "襯套零件號",
+          "header": "衬套零件号",
           "sortNo": 60
         },
         {
           "field": "bushingSupplierCode",
-          "header": "襯套廠商代碼",
+          "header": "衬套厂商代码",
           "sortNo": 70
         },
         {
           "field": "bushingBatchNo",
-          "header": "襯套批次號",
+          "header": "衬套批次号",
           "sortNo": 80
         }
       ]
