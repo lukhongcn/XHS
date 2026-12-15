@@ -8,15 +8,12 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <title>金鸿顺追溯系统</title>
     <link rel="icon" type="image/x-icon" href="images/jinhs.ico" />
-    <link rel="stylesheet" href="css/xhs-menu.css?v=20261212-metal-blue" />
+    <link rel="stylesheet" href="css/xhs-menu.css?v=20261215-toggle-position-02" />
 </head>
 <body>
     <div class="layout">
-        <uc:LeftMenu runat="server" ID="Navigation" />
-        <button type="button" id="toggle" aria-controls="sidebar" aria-expanded="true" title="收起菜单">‹</button>
-        <div class="workspace">
-            <header class="topbar" aria-label="终端信息">
-                <span class="topbar-title">生产管理</span>
+        <header class="topbar" aria-label="终端信息">
+                <div class="topbar-brand"><img src="images/jinhs-white.png" alt="金鸿顺" /><span>生产管理</span></div>
                 <div class="topbar-info">
                     <span class="topbar-item device-info" title="客户端 IP 地址">
                         <svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="1" /><path d="M12 16v4M8 20h8" /></svg>
@@ -34,8 +31,13 @@
                         <div class="user-dropdown"><a href="Login.aspx" target="_top">登出</a></div>
                     </details>
                 </div>
-            </header>
-            <iframe id="main" name="main" title="业务页面"></iframe>
+        </header>
+        <div class="app-body">
+            <uc:LeftMenu runat="server" ID="Navigation" />
+            <button type="button" id="toggle" aria-controls="sidebar" aria-expanded="true" title="收起菜单">‹</button>
+            <div class="workspace">
+                <iframe id="main" name="main" title="业务页面"></iframe>
+            </div>
         </div>
     </div>
     <script src="js/xhs-menu.js?v=20261212-light-breadcrumb"></script>
