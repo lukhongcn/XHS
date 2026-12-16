@@ -146,6 +146,15 @@ namespace ModuleWorkFlow
             base.OnPreInit(e);
         }
 
+        protected override void OnInit(EventArgs e)
+        {
+            base.OnInit(e);
+
+            // 动作按钮必须在回发数据和事件处理前创建，否则异步扫码后虽然能显示弹窗，
+            // GridView 可能没有生成按钮行，最终只显示空白弹窗。
+            BindActions();
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
             if (!string.IsNullOrWhiteSpace(configurationError))
@@ -174,7 +183,6 @@ namespace ModuleWorkFlow
             if (!IsPdaPermissionAllowed()) return;
 
             ConfigureGridColumns();
-            BindActions();
 
             if (!IsPostBack)
             {
@@ -264,75 +272,19 @@ namespace ModuleWorkFlow
 
         private void BindActions()
         {
-            PageControlDefinition actionGrid = PageDefinition.Modals.Values
-                .Where(modal => modal != null && modal.Controls != null)
-                .SelectMany(modal => modal.Controls)
-                .FirstOrDefault(control => control != null
-                    && string.Equals(control.Id, gvActions.ID, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(control.Type, "GridView", StringComparison.OrdinalIgnoreCase));
-            if (actionGrid == null)
-            {
-                gvActions.DataSource = null;
-            }
-            else
-            {
-                PageControlColumnDefinition buttonColumn = actionGrid.Columns.First(column =>
-                    column != null && string.Equals(
-                        column.Type, "Button", StringComparison.OrdinalIgnoreCase));
-                IDictionary<string, object> configuration = CreatePageConfiguration();
-                object configuredSource = new ExpressionResolver().Resolve(
-                    actionGrid.DataSource,
-                    new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase)
-                    {
-                        { "config", configuration }
-                    });
-                IEnumerable sourceRows = configuredSource as IEnumerable;
-                if (sourceRows == null || configuredSource is string)
+            List<ActionButtonRow> rows = (PageDefinition.Actions ?? new List<PageActionDefinition>())
+                .Where(action => action != null)
+                .Select(action => new ActionButtonRow
                 {
-                    throw new ApiConfigurationException(
-                        "Page.json 的 GridView dataSource 不是集合：" + actionGrid.Id);
-                }
+                    Text = action.Text,
+                    Code = action.Code,
+                    Color = action.Color,
+                    TextColor = action.TextColor
+                })
+                .ToList();
 
-                List<ActionButtonRow> rows = new List<ActionButtonRow>();
-                foreach (object sourceRow in sourceRows)
-                {
-                    rows.Add(new ActionButtonRow
-                    {
-                        Text = Convert.ToString(ReadConfiguredMember(
-                            sourceRow, buttonColumn.TextField)),
-                        Code = Convert.ToString(ReadConfiguredMember(
-                            sourceRow, buttonColumn.CommandField)),
-                        Color = Convert.ToString(ReadConfiguredMember(
-                            sourceRow, buttonColumn.BackgroundColorField)),
-                        TextColor = Convert.ToString(ReadConfiguredMember(
-                            sourceRow, buttonColumn.TextColorField))
-                    });
-                }
-                gvActions.DataSource = rows;
-            }
-
+            gvActions.DataSource = rows;
             gvActions.DataBind();
-        }
-
-        private static object ReadConfiguredMember(object source, string memberName)
-        {
-            if (source == null || string.IsNullOrWhiteSpace(memberName)) return string.Empty;
-            IDictionary<string, object> dictionary = source as IDictionary<string, object>;
-            if (dictionary != null)
-            {
-                object value;
-                return dictionary.TryGetValue(memberName, out value) ? value : string.Empty;
-            }
-
-            PropertyInfo property = source.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                .FirstOrDefault(item => item.CanRead && string.Equals(
-                    item.Name, memberName, StringComparison.OrdinalIgnoreCase));
-            if (property == null)
-            {
-                throw new ApiConfigurationException(
-                    "Page.json 配置的数据字段不存在：" + source.GetType().FullName + "." + memberName);
-            }
-            return property.GetValue(source, null);
         }
 
         private void ConfigureGridColumns()

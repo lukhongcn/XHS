@@ -34,15 +34,14 @@
       }
     },
     "PartProcess.QueryUpdateSource": {
-      "service": "ModuleWorkFlow.BLL.PartPartProcess",
-      "method": "getListPartProcessInfo",
-      "parameters": ["moduleId", "partNoId"],
+      "service": "XHS.BLL.XHSPartPartProcess",
+      "method": "GetPartProcessInfoListByPartNoId",
+      "parameters": ["partNoId"],
       "output": "processes",
       "outputType": "PartProcessList",
       "operation": "query",
       "permission": "PQUERY",
       "inputs": {
-        "moduleId": { "type": "string", "required": true },
         "partNoId": { "type": "string", "required": true }
       },
       "outputs": {

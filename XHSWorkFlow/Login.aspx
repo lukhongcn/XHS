@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>金鸿顺追溯系统 - 登录</title>
     <link rel="icon" type="image/x-icon" href="images/jinhs.ico" />
-    <link rel="stylesheet" href="css/login.css?v=20261215-13" />
+    <link rel="stylesheet" href="css/login.css?v=20261215-14" />
 </head>
 <body class="xhs-login">
     <form id="Form1" method="post" runat="server">
