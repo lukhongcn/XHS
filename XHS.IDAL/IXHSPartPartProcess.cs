@@ -35,5 +35,8 @@ namespace XHS.IDAL
         ModuleWorkFlow.Model.ParamterInfo UpdatePartNoId(
             string partNoId,
             string replacementPartNoId);
+
+        ModuleWorkFlow.Model.ParamterInfo DeletePartProcessesByPartNoId(
+            string partNoId);
     }
 }

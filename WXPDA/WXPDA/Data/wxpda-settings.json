@@ -1,19 +1,19 @@
 {
   "partMasterApi": {
-    "baseUrl": "http://localhost",
-    "path": "/XHS/api/partmaster/PartMaster.asmx/GetPartMasterInfo",
+    "baseUrl": "http://localhost:55426/",
+    "path": "/api/partmaster/PartMaster.asmx/GetPartMasterInfo",
     "customerAbbr": "WX"
   },
   "failureApi": {
-    "baseUrl": "http://localhost",
-    "path": "/XHS/api/scan/LabelBindingFailure.asmx/SaveFailure",
+    "baseUrl": "http://localhost:55426/",
+    "path": "/api/scan/LabelBindingFailure.asmx/SaveFailure",
     "operatorName": "admin",
     "deviceInfo": "WXPDA",
     "clientIp": null
   },
   "scanApi": {
-    "baseUrl": "http://localhost",
-    "path": "/XHS/api/scan/LabelBindingScan.asmx/SaveScan",
+    "baseUrl": "http://localhost:55426/",
+    "path": "/api/scan/LabelBindingScan.asmx/SaveScan",
     "operatorName": "admin",
     "deviceInfo": "WXPDA",
     "clientIp": null

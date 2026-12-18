@@ -227,7 +227,7 @@ public sealed partial class MainForm
         }
         Item(clockLabel, "", uiTheme.OnPrimary);
         Item(device, $"设备  {Environment.MachineName}", uiTheme.OnPrimary);
-        Item(mes, "MES  未检测", uiTheme.OnPrimary);
+        Item(mes, "PLC  未检测", uiTheme.OnPrimary);
         Item(network, "", uiTheme.OnPrimary);
         info.Resize += (_, _) => info.Padding = new Padding(0, Math.Max(0, (info.Height - clockLabel.Font.Height) / 2), 0, 0);
         bar.Controls.Add(info, 3, 0);

@@ -92,6 +92,30 @@ namespace XHS.BLL
             return dal.UpdatePartNoId(partNoId, replacementPartNoId);
         }
 
+        public ModuleWorkFlow.Model.ParamterInfo DeletePartProcessesByPartNoId(
+            string partNoId)
+        {
+            return dal.DeletePartProcessesByPartNoId(partNoId);
+        }
+
+        public bool updateQRCode(string partNoId, string replacementPartNoId)
+        {
+            if (string.IsNullOrWhiteSpace(partNoId)
+                || string.IsNullOrWhiteSpace(replacementPartNoId))
+            {
+                return false;
+            }
+
+            IList source = new ArrayList
+            {
+                DeletePartProcessesByPartNoId(replacementPartNoId),
+                UpdatePartNoId(partNoId, replacementPartNoId)
+            };
+
+            ModuleWorkFlow.BLL.Schedule schedule = new ModuleWorkFlow.BLL.Schedule();
+            return schedule.SaveSchedule(source);
+        }
+
         public List<XHSPartPartProcessInfo> GetPartProcessesByPartNoIdAndProcessIdAndStatusId(
             string partNoId,
             string processId,

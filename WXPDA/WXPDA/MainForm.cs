@@ -31,7 +31,7 @@ public sealed partial class MainForm : Form
     private readonly WxpdaPartMasterService partMasterService = new();
     private readonly WxpdaFailureService failureService = new();
     private readonly WxpdaScanService scanService = new();
-    private readonly HmiButton startProcessingButton = new() { Icon = HmiIcon.Play };
+    private readonly HmiButton startProcessingButton = new() { Icon = HmiIcon.Play, Enabled = false };
     private readonly List<WxpdaScanDraft> scanDrafts = new();
     private readonly Label scanPromptLabel = new();
     private readonly Label customerRawValue = new();
@@ -371,6 +371,7 @@ public sealed partial class MainForm : Form
             statusLabel.Text = $"零件码已匹配：{value}，请扫描衬套二维码";
             statusLabel.ForeColor = uiTheme.Success;
             scanPromptLabel.Text = "请扫描衬套二维码";
+            UpdateStartProcessingState();
             barcodeInput.Clear();
             barcodeInput.Focus();
             return;
@@ -743,9 +744,10 @@ public sealed partial class MainForm : Form
             }
         }
 
-        string bushingPartNo = !string.IsNullOrWhiteSpace(child.ErpPartNo)
-            ? child.ErpPartNo
-            : child.JhsPartNo ?? child.CustomerMaterialNo ?? decoded.MaterialNo;
+        string bushingPartNo = child.JhsPartNo
+            ?? child.CustomerMaterialNo
+            ?? child.ErpPartNo
+            ?? decoded.MaterialNo;
 
         scanResultsGrid.Rows[currentGridRowIndex].Cells["bushingPartNo"].Value = bushingPartNo;
         scanResultsGrid.Rows[currentGridRowIndex].Cells["bushingSupplierCode"].Value = decoded.SupplierCode;
@@ -826,7 +828,7 @@ public sealed partial class MainForm : Form
         List<WxpdaPartMasterItem> recipeItems = GetRecipeItems(currentProductMaster).ToList();
         if (recipeItems.Count == 0)
         {
-            return false;
+            return true;
         }
 
         return recipeItems.All(item =>

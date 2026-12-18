@@ -107,7 +107,6 @@
           "id": "source",
           "api": "PartProcess.QueryUpdateSource",
           "inputs": {
-            "moduleId": "$steps.ready.processes[0].ModuleId",
             "partNoId": "$steps.ready.processes[0].PartNo_Id"
           }
         },
@@ -247,7 +246,6 @@
           "id": "source",
           "api": "PartProcess.QueryUpdateSource",
           "inputs": {
-            "moduleId": "$steps.ready.processes[0].ModuleId",
             "partNoId": "$steps.ready.processes[0].PartNo_Id"
           }
         },
@@ -387,7 +385,6 @@
           "id": "source",
           "api": "PartProcess.QueryUpdateSource",
           "inputs": {
-            "moduleId": "$steps.ready.processes[0].ModuleId",
             "partNoId": "$steps.ready.processes[0].PartNo_Id"
           }
         },

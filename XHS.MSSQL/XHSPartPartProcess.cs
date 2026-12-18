@@ -321,6 +321,30 @@ end";
             };
         }
 
+        public ModuleWorkFlow.Model.ParamterInfo DeletePartProcessesByPartNoId(
+            string partNoId)
+        {
+            const string queryString =
+                "delete from tb_partprocess where PartNo_Id=@PartNo_Id";
+            return new ModuleWorkFlow.Model.ParamterInfo
+            {
+                Sql = queryString,
+                Type = CommandType.Text,
+                AlSQL = new ArrayList { queryString },
+                AlPAR = new ArrayList
+                {
+                    new[]
+                    {
+                        new SqlParameter("@PartNo_Id", SqlDbType.NVarChar, 100)
+                        {
+                            Value = (object)(partNoId ?? string.Empty).Trim()
+                        }
+                    }
+                },
+                AlCOM = new ArrayList { CommandType.Text }
+            };
+        }
+
         private static SqlParameter[] BuildPartProcessParameters(
             PartPartProcessInfo process)
         {

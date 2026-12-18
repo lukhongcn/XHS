@@ -21,6 +21,8 @@ namespace XHS.Tests
                 TestSearchPackingExceptions();
                 TestSearchPackingExceptionsWithFilters();
                 TestParseFactoryBarcodePackingPartScan();
+                PurchaseOrderParserTests.Run();
+                PurchaseOrderXlsParserTests.Run();
                 Console.WriteLine("All tests passed.");
                 return 0;
             }

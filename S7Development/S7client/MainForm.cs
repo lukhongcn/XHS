@@ -12,9 +12,18 @@ internal sealed class MainForm : Form
 {
     private const uint ExecutionStateContinuous = 0x80000000;
     private const uint ExecutionStateSystemRequired = 0x00000001;
+    private const uint ScClose = 0xF060;
+    private const uint MfByCommand = 0x00000000;
+    private const uint MfGrayed = 0x00000001;
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern uint SetThreadExecutionState(uint executionState);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetSystemMenu(IntPtr windowHandle, bool revert);
+
+    [DllImport("user32.dll")]
+    private static extern int EnableMenuItem(IntPtr menuHandle, uint itemId, uint enable);
 
     private readonly TextBox serverPath = new TextBox();
     private readonly Label serverPathLabel = new Label { Text = "Server 程序", AutoSize = true, Anchor = AnchorStyles.Left };
@@ -77,8 +86,22 @@ internal sealed class MainForm : Form
             StopServer();
             RestoreSystemSleep();
         };
+        Shown += (sender, args) => DisableCloseButton();
         Shown += (sender, args) => StartHeartbeatMonitor(sender, args);
         Shown += (sender, args) => StartBarcodeMonitor(sender, args);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DisableCloseButton();
+    }
+
+    private void DisableCloseButton()
+    {
+        IntPtr systemMenu = GetSystemMenu(Handle, false);
+        if (systemMenu != IntPtr.Zero)
+            EnableMenuItem(systemMenu, ScClose, MfByCommand | MfGrayed);
     }
 
     private static void PreventSystemSleep()
