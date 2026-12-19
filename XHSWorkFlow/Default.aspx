@@ -13,7 +13,7 @@
 <body>
     <div class="layout">
         <header class="topbar" aria-label="终端信息">
-                <div class="topbar-brand"><img src="images/jinhs-white.png" alt="金鸿顺" /><span>生产管理</span></div>
+                <div class="topbar-brand"><img src="images/jinhs-white.png" alt="金鸿顺" /></div>
                 <div class="topbar-info">
                     <span class="topbar-item device-info" title="客户端 IP 地址">
                         <svg class="topbar-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="12" rx="1" /><path d="M12 16v4M8 20h8" /></svg>

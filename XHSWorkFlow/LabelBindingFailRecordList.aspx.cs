@@ -1,11 +1,14 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Configuration;
 using System.Linq;
 using System.Web.UI;
 using System.Web.UI.WebControls;
 using BLL;
 using ModuleWorkFlow.BLL;
+using ModuleWorkFlow.Model;
 using XHS.Model;
 
 namespace ModuleWorkFlow
@@ -16,6 +19,7 @@ namespace ModuleWorkFlow
     public partial class LabelBindingFailRecordList : Page
     {
         protected string menuname = "";
+        protected string parentmenuname = "";
         private const string MenuId = "C03";
         private bool bindingGridPlaceholder;
 
@@ -32,7 +36,10 @@ namespace ModuleWorkFlow
 
         protected void Page_Load(object sender, EventArgs e)
         {
-            menuname = new PartTmenu().findbykey(MenuId).Menuname;
+            PartTmenu menuService = new PartTmenu();
+            PartTmenuInfo menuInfo = menuService.findbykey(MenuId);
+            menuname = menuInfo == null ? "扫码失败记录" : menuInfo.Menuname;
+            parentmenuname = ResolveParentMenuName(menuService, menuInfo);
             if (Master is DefaultSub master)
             {
                 master.Menuname = menuname;
@@ -47,6 +54,23 @@ namespace ModuleWorkFlow
                 SetDefaultDateRange();
                 BindData();
             }
+        }
+
+        private static string ResolveParentMenuName(PartTmenu menuService, PartTmenuInfo menuInfo)
+        {
+            if (menuInfo != null && menuInfo.ParentId > 0)
+            {
+                IList menus = menuService.GetTmenuInfos(0, ConfigurationSettings.AppSettings["menu"]);
+                foreach (PartTmenuInfo menu in menus)
+                {
+                    if (menu.Id == menuInfo.ParentId)
+                    {
+                        return menu.Menuname;
+                    }
+                }
+            }
+
+            return "追溯系统";
         }
 
         protected void Button_Search_Click(object sender, EventArgs e)
@@ -94,7 +118,7 @@ namespace ModuleWorkFlow
 
             List<LabelBindingPdaScanFailureInfo> records = new LabelBindingFailure().GetRecords(
                 TextBox_ScanRawCode.Text,
-                TextBox_FailureType.Text,
+                string.Empty,
                 ScanFlowCode,
                 startTime,
                 endDate);
@@ -104,7 +128,9 @@ namespace ModuleWorkFlow
             }
             else
             {
-                MainDataGrid.DataSource = records.Select(ToRow).ToList();
+                List<PartMasterInfo> partMasters = new XHS.BLL.PartMaster().GetPartMasters()
+                    ?? new List<PartMasterInfo>();
+                MainDataGrid.DataSource = records.Select(record => ToRow(record, partMasters)).ToList();
                 MainDataGrid.DataBind();
             }
             Label_Message.Text = string.Format(CultureInfo.InvariantCulture, "共查询到 {0} 条失败记录。", records == null ? 0 : records.Count);
@@ -135,10 +161,19 @@ namespace ModuleWorkFlow
                 out value);
         }
 
-        private static FailureRecordRow ToRow(LabelBindingPdaScanFailureInfo record)
+        private static FailureRecordRow ToRow(
+            LabelBindingPdaScanFailureInfo record,
+            List<PartMasterInfo> partMasters)
         {
+            string partNo = ResolvePartNo(record);
+            string bushingCode = ResolveBushingCode(record);
             return new FailureRecordRow
             {
+                PartNo = partNo,
+                PartName = FindPartName(partMasters, partNo),
+                BushingCode = bushingCode,
+                BushingName = FindPartName(partMasters, bushingCode),
+                ScanContent = record.ScanRawCode,
                 ScanTimeText = record.ScanTime.HasValue ? record.ScanTime.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "",
                 ScanStage = record.ScanStage,
                 FailureType = record.FailureType,
@@ -154,8 +189,87 @@ namespace ModuleWorkFlow
             };
         }
 
+        private static string ResolvePartNo(LabelBindingPdaScanFailureInfo record)
+        {
+            if (!string.IsNullOrWhiteSpace(record.ParsedPartNo))
+            {
+                return record.ParsedPartNo.Trim();
+            }
+
+            if (string.Equals(record.ScanStage, "CUSTOMER", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(record.ScanStage, "ASSEMBLY", StringComparison.OrdinalIgnoreCase))
+            {
+                string partNo = ExtractPartCodeFromQr(record.ScanRawCode);
+                if (!string.IsNullOrWhiteSpace(partNo))
+                {
+                    return partNo;
+                }
+
+                return ExtractPartCodeFromQr(record.CustomerRawCode);
+            }
+
+            return string.Empty;
+        }
+
+        private static string ResolveBushingCode(LabelBindingPdaScanFailureInfo record)
+        {
+            if (!string.Equals(record.ScanStage, "BUSHING", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(record.ParsedBarcodeType, "Bushing", StringComparison.OrdinalIgnoreCase))
+            {
+                return string.Empty;
+            }
+
+            string bushingCode = ExtractPartCodeFromQr(record.ScanRawCode);
+            return string.IsNullOrWhiteSpace(bushingCode)
+                ? (record.ParsedPartNo ?? string.Empty).Trim()
+                : bushingCode;
+        }
+
+        private static string ExtractPartCodeFromQr(string scanContent)
+        {
+            if (string.IsNullOrWhiteSpace(scanContent))
+            {
+                return string.Empty;
+            }
+
+            const string prefix = "10#";
+            int start = scanContent.IndexOf(prefix, StringComparison.OrdinalIgnoreCase);
+            if (start < 0)
+            {
+                return string.Empty;
+            }
+
+            start += prefix.Length;
+            int end = scanContent.IndexOf('$', start);
+            return (end < 0 ? scanContent.Substring(start) : scanContent.Substring(start, end - start)).Trim();
+        }
+
+        private static string FindPartName(List<PartMasterInfo> partMasters, string partNo)
+        {
+            if (string.IsNullOrWhiteSpace(partNo))
+            {
+                return string.Empty;
+            }
+
+            foreach (PartMasterInfo item in partMasters)
+            {
+                if (string.Equals(item.JHSPartNo, partNo, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.CustomerMaterialNo, partNo, StringComparison.OrdinalIgnoreCase))
+                {
+                    return item.MaterialName ?? string.Empty;
+                }
+            }
+
+            return string.Empty;
+        }
+
         private sealed class FailureRecordRow
         {
+            public string PartNo { get; set; }
+            public string PartName { get; set; }
+            public string BushingCode { get; set; }
+            public string BushingName { get; set; }
+            public string ScanContent { get; set; }
             public string ScanTimeText { get; set; }
             public string ScanStage { get; set; }
             public string FailureType { get; set; }

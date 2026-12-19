@@ -1,8 +1,11 @@
 using BLL;
 using ModuleWorkFlow.business;
 using ModuleWorkFlow.BLL;
+using ModuleWorkFlow.Model;
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Configuration;
 using System.Web;
 using System.Web.UI;
 using System.Web.UI.WebControls;
@@ -17,6 +20,7 @@ namespace ModuleWorkFlow
     public partial class WXPartMasterList : Page
     {
         protected string menuname = "";
+        protected string parentmenuname = "";
         private const string MenuId = "E01";
 
         protected override void OnInit(EventArgs e)
@@ -27,8 +31,10 @@ namespace ModuleWorkFlow
 
         protected void Page_Load(object sender, EventArgs e)
         {
-            var menuInfo = new PartTmenu().findbykey(MenuId);
+            PartTmenu menuService = new PartTmenu();
+            var menuInfo = menuService.findbykey(MenuId);
             menuname = menuInfo == null ? "WX压装衬套主数据" : menuInfo.Menuname;
+            parentmenuname = ResolveParentMenuName(menuService, menuInfo);
             if (Master is DefaultSub master)
             {
                 master.Menuname = menuname;
@@ -48,6 +54,23 @@ namespace ModuleWorkFlow
             {
                 BindData();
             }
+        }
+
+        private static string ResolveParentMenuName(PartTmenu menuService, PartTmenuInfo menuInfo)
+        {
+            if (menuInfo != null && menuInfo.ParentId > 0)
+            {
+                IList menus = menuService.GetTmenuInfos(0, ConfigurationSettings.AppSettings["menu"]);
+                foreach (PartTmenuInfo menu in menus)
+                {
+                    if (menu.Id == menuInfo.ParentId)
+                    {
+                        return menu.Menuname;
+                    }
+                }
+            }
+
+            return "标签管理";
         }
 
         protected void lnkbutton_search_Click(object sender, EventArgs e)

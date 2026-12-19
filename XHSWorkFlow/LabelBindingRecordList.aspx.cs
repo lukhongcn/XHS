@@ -1,11 +1,14 @@
 ﻿using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Data;
+using System.Configuration;
 using System.Globalization;
 using System.Web.UI;
 using System.Web.UI.WebControls;
 using BLL;
 using ModuleWorkFlow.BLL;
+using ModuleWorkFlow.Model;
 using XHS.Model;
 
 namespace ModuleWorkFlow
@@ -16,6 +19,7 @@ namespace ModuleWorkFlow
     public partial class LabelBindingRecordList : Page
     {
         protected string menuname = "";
+        protected string parentmenuname = "";
         private string menuid = "C02";
         private bool bindingGridPlaceholder;
 
@@ -37,7 +41,10 @@ namespace ModuleWorkFlow
 
         protected void Page_Load(object sender, EventArgs e)
         {
-            menuname = new PartTmenu().findbykey(menuid).Menuname;
+            PartTmenu menuService = new PartTmenu();
+            PartTmenuInfo menuInfo = menuService.findbykey(menuid);
+            menuname = menuInfo == null ? "扫码记录" : menuInfo.Menuname;
+            parentmenuname = ResolveParentMenuName(menuService, menuInfo);
             if (Master is DefaultSub master)
             {
                 master.Menuname = menuname;
@@ -57,6 +64,23 @@ namespace ModuleWorkFlow
                     BindData();
                 }
             }
+        }
+
+        private static string ResolveParentMenuName(PartTmenu menuService, PartTmenuInfo menuInfo)
+        {
+            if (menuInfo != null && menuInfo.ParentId > 0)
+            {
+                IList menus = menuService.GetTmenuInfos(0, ConfigurationSettings.AppSettings["menu"]);
+                foreach (PartTmenuInfo menu in menus)
+                {
+                    if (menu.Id == menuInfo.ParentId)
+                    {
+                        return menu.Menuname;
+                    }
+                }
+            }
+
+            return "追溯系统";
         }
 
         protected void Button_Search_Click(object sender, EventArgs e)
@@ -108,7 +132,7 @@ namespace ModuleWorkFlow
 
             DataTable records = new LabelBindingRecord().GetRecords(
                 TextBox_CustomerProductNo.Text,
-                TextBox_ProductNo.Text,
+                string.Empty,
                 startTime,
                 endDate);
             if (records == null || records.Rows.Count == 0)
@@ -125,11 +149,7 @@ namespace ModuleWorkFlow
 
         private void BindWxpdaData(DateTime startTime, DateTime endDate)
         {
-            string productFilter = (TextBox_ProductNo.Text ?? string.Empty).Trim();
-            if (productFilter.Length == 0)
-            {
-                productFilter = (TextBox_CustomerProductNo.Text ?? string.Empty).Trim();
-            }
+            string productFilter = (TextBox_CustomerProductNo.Text ?? string.Empty).Trim();
 
             string scanContentLike = string.IsNullOrWhiteSpace(productFilter)
                 ? "%%"
@@ -205,7 +225,7 @@ namespace ModuleWorkFlow
             }
 
             string[] fields = { "PartNo", "PartName", "BushingCode", "BushingName", "ScanContent", "ScanTimeText", "ScanUser" };
-            string[] headers = { "零件编号", "零件名称", "衬套编码", "衬套名称", "二维码", "扫码时间", "操作者" };
+            string[] headers = { "车架编号", "车架名称", "衬套编码", "衬套名称", "二维码", "扫码时间", "操作者" };
             for (int i = 0; i < fields.Length; i++)
             {
                 BoundField field = MainDataGrid.Columns[i + 1] as BoundField;

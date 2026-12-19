@@ -8,7 +8,7 @@
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <title><%=menuname %></title>
     <link href="css/bootstrap.min.css" rel="stylesheet" type="text/css" />
-    <link href="~/css/xhs-theme.css?v=20261212-flat-toolbar" rel="stylesheet" type="text/css" runat="server" />
+    <link href="~/css/xhs-theme.css?v=20261219-grid1" rel="stylesheet" type="text/css" runat="server" />
 </head>
      <style>
         /* Custom styles for the date picker input */
