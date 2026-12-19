@@ -36,12 +36,8 @@
                     <div class="container mt-3 mb-3">
                         <div class="row mb-3">
                             <div class="col-lg-6 d-flex">
-                                <asp:Label ID="Label_JHSPartNo" runat="server" AssociatedControlID="TextBox_JHSPartNo" CssClass="wx-part-master-search-label">本厂零件编号</asp:Label>
+                                <asp:Label ID="Label_JHSPartNo" runat="server" AssociatedControlID="TextBox_JHSPartNo" CssClass="wx-part-master-search-label">车架编号</asp:Label>
                                 <asp:TextBox ID="TextBox_JHSPartNo" runat="server" CssClass="form-control custom-heighter-width text-start border-primary"></asp:TextBox>
-                            </div>
-                            <div class="col-lg-6 d-flex">
-                                <asp:Label ID="Label_CustomerMaterialNo" runat="server" AssociatedControlID="TextBox_CustomerMaterialNo" CssClass="wx-part-master-search-label">客户零件编号</asp:Label>
-                                <asp:TextBox ID="TextBox_CustomerMaterialNo" runat="server" CssClass="form-control custom-heighter-width text-start border-primary"></asp:TextBox>
                             </div>
                         </div>
                     </div>
@@ -53,11 +49,18 @@
                             <HeaderStyle HorizontalAlign="Center" VerticalAlign="Middle" CssClass="table-primary"></HeaderStyle>
                             <ItemStyle HorizontalAlign="Center" VerticalAlign="Middle" Wrap="true" CssClass="wrap-text" />
                             <Columns>
-                                <asp:BoundColumn DataField="JHSPartNo" HeaderText="本厂零件编号"></asp:BoundColumn>
-                                <asp:BoundColumn DataField="CustomerMaterialNo" HeaderText="客户零件编号"></asp:BoundColumn>
-                                <asp:BoundColumn DataField="CustomerAbbr" HeaderText="客户简称"></asp:BoundColumn>
-                                <asp:BoundColumn DataField="MaterialName" HeaderText="物料名称"></asp:BoundColumn>
-                                <asp:TemplateColumn HeaderText="衬套组成明细">
+                                <asp:BoundColumn DataField="JHSPartNo" HeaderText="车架编号"></asp:BoundColumn>
+                                <asp:TemplateColumn HeaderText="追溯件代码">
+                                    <ItemTemplate>
+                                        <%# FormatTraceCode(Eval("Remark")) %>
+                                    </ItemTemplate>
+                                </asp:TemplateColumn>
+                                <asp:TemplateColumn HeaderText="追溯件组号">
+                                    <ItemTemplate>
+                                        <%# FormatTraceGroupNo(Eval("Remark")) %>
+                                    </ItemTemplate>
+                                </asp:TemplateColumn>
+                                <asp:TemplateColumn HeaderText="衬套种类/ERP/客户品号/组成数量">
                                     <ItemStyle CssClass="wx-bushing-details" HorizontalAlign="Left" VerticalAlign="Top" />
                                     <ItemTemplate>
                                         <%# FormatMultiline(Eval("LabelInfo")) %>
@@ -67,12 +70,6 @@
                                     <ItemStyle CssClass="wx-bushing-supplier" HorizontalAlign="Left" VerticalAlign="Top" />
                                     <ItemTemplate>
                                         <%# FormatBushingSuppliers(Eval("Remark")) %>
-                                    </ItemTemplate>
-                                </asp:TemplateColumn>
-                                <asp:BoundColumn DataField="BatchNo" HeaderText="批次号"></asp:BoundColumn>
-                                <asp:TemplateColumn HeaderText="备注">
-                                    <ItemTemplate>
-                                        <%# FormatRemark(Eval("Remark")) %>
                                     </ItemTemplate>
                                 </asp:TemplateColumn>
                             </Columns>
@@ -108,7 +105,34 @@
         }
 
         .wx-part-master-grid {
-            min-width: 1180px;
+            min-width: 1160px;
+        }
+
+        .wx-part-master-grid th,
+        .wx-part-master-grid td {
+            font-size: 18px;
+            padding: 12px 10px;
+        }
+
+        .wx-part-master-grid th {
+            white-space: nowrap;
+        }
+
+        .wx-part-master-grid th:nth-child(1),
+        .wx-part-master-grid td:nth-child(1) {
+            min-width: 190px;
+        }
+
+        .wx-part-master-grid th:nth-child(2),
+        .wx-part-master-grid td:nth-child(2),
+        .wx-part-master-grid th:nth-child(3),
+        .wx-part-master-grid td:nth-child(3) {
+            min-width: 150px;
+        }
+
+        .wx-part-master-grid th:nth-child(5),
+        .wx-part-master-grid td:nth-child(5) {
+            min-width: 220px;
         }
 
         .wx-bushing-details {

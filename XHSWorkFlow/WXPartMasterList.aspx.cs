@@ -92,6 +92,43 @@ namespace ModuleWorkFlow
             return string.IsNullOrWhiteSpace(suppliers) ? "-" : EncodeMultiline(suppliers);
         }
 
+        protected string FormatTraceCode(object value)
+        {
+            return FormatRemarkValue(value, "追溯件代码=");
+        }
+
+        protected string FormatTraceGroupNo(object value)
+        {
+            return FormatRemarkValue(value, "追溯件组号=");
+        }
+
+        private static string FormatRemarkValue(object value, string marker)
+        {
+            string remark = Convert.ToString(value);
+            if (string.IsNullOrWhiteSpace(remark) || string.IsNullOrWhiteSpace(marker))
+            {
+                return "-";
+            }
+
+            int markerIndex = remark.IndexOf(marker, StringComparison.Ordinal);
+            if (markerIndex < 0)
+            {
+                return "-";
+            }
+
+            int valueStart = markerIndex + marker.Length;
+            int valueEnd = remark.IndexOf(';', valueStart);
+            if (valueEnd < 0)
+            {
+                valueEnd = remark.IndexOf('；', valueStart);
+            }
+
+            string result = (valueEnd < 0
+                ? remark.Substring(valueStart)
+                : remark.Substring(valueStart, valueEnd - valueStart)).Trim();
+            return string.IsNullOrWhiteSpace(result) ? "-" : HttpUtility.HtmlEncode(result);
+        }
+
         protected string FormatRemark(object value)
         {
             string remark = Convert.ToString(value);
@@ -119,9 +156,9 @@ namespace ModuleWorkFlow
         private void BindData()
         {
             List<PartMasterInfo> partMasterInfos = new PartMaster().GetRootPartMastersByCustomerAbbr(
-                string.Empty,
+                "WX",
                 TextBox_JHSPartNo.Text.Trim(),
-                TextBox_CustomerMaterialNo.Text.Trim());
+                string.Empty);
 
             MainDataGrid.DataKeyField = "PartMasterId";
             MainDataGrid.DataSource = partMasterInfos;
