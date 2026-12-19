@@ -56,6 +56,40 @@ order by r.BindingTaskId,r.ScanTime,r.RecordId";
             return _getScanRecordBySql(queryString, pars);
         }
 
+        public List<ScanFlowScanRecordInfo> GetScanRecords(
+            string flowCode,
+            string stepCode,
+            string scanContentLike,
+            DateTime startTime,
+            DateTime endTime)
+        {
+            const string queryString = @"
+select r.RecordId,r.FlowId,r.ScanName,r.BindingTaskId,r.StepId,r.StepCode,r.SeqNo,
+       r.ScanContent,r.RuleId,coalesce(r.RuleName,s.RuleName) as RuleName,r.BarcodeType,r.Status,r.ScanUser,
+       r.DeviceInfo,r.ClientIp,r.ScanTime,
+       s.StepName,s.CustomerId,s.LabelType
+from tb_ScanFlowScanRecord r
+inner join tb_ScanFlow f on f.FlowId=r.FlowId
+left join tb_ScanFlowStep s on s.StepId=r.StepId
+where f.FlowCode=@FlowCode
+  and f.Enabled=1
+  and r.ScanTime>=@StartTime
+  and r.ScanTime<@EndTime
+  and (@StepCode=N'' or r.StepCode=@StepCode)
+  and (@ScanContentLike=N'%%' or r.ScanContent like @ScanContentLike)
+order by r.ScanTime desc,r.RecordId desc";
+
+            SqlParameter[] pars = new[]
+            {
+                new SqlParameter("@FlowCode", SqlDbType.VarChar, 50) { Value = (flowCode ?? string.Empty).Trim() },
+                new SqlParameter("@StepCode", SqlDbType.VarChar, 50) { Value = (stepCode ?? string.Empty).Trim() },
+                new SqlParameter("@ScanContentLike", SqlDbType.NVarChar, 1100) { Value = string.IsNullOrWhiteSpace(scanContentLike) ? "%%" : scanContentLike },
+                new SqlParameter("@StartTime", SqlDbType.DateTime) { Value = startTime },
+                new SqlParameter("@EndTime", SqlDbType.DateTime) { Value = endTime }
+            };
+            return _getScanRecordBySql(queryString, pars);
+        }
+
         public bool IsFactoryBarcodeRecorded(int flowId, string scanContent)
         {
             const string sql = "select top 1 RecordId from tb_ScanFlowScanRecord where FlowId=@FlowId and ScanContent=@ScanContent and StepCode='FACTORY' and Status=N'已完成'";

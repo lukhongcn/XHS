@@ -19,6 +19,11 @@ namespace ModuleWorkFlow
         private const string MenuId = "C03";
         private bool bindingGridPlaceholder;
 
+        private string ScanFlowCode
+        {
+            get { return (Request.QueryString["scanstep"] ?? string.Empty).Trim(); }
+        }
+
         protected override void OnInit(EventArgs e)
         {
             Load += Page_Load;
@@ -90,6 +95,7 @@ namespace ModuleWorkFlow
             List<LabelBindingPdaScanFailureInfo> records = new LabelBindingFailure().GetRecords(
                 TextBox_ScanRawCode.Text,
                 TextBox_FailureType.Text,
+                ScanFlowCode,
                 startTime,
                 endDate);
             if (records == null || records.Count == 0)

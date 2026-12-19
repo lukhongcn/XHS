@@ -45,6 +45,16 @@ namespace BLL
             return Common.Save(source) ? string.Empty : "扫描记录保存失败。";
         }
 
+        public List<ScanFlowScanRecordInfo> GetScanRecords(
+            string flowCode,
+            string stepCode,
+            string scanContentLike,
+            DateTime startTime,
+            DateTime endTime)
+        {
+            return dal.GetScanRecords(flowCode, stepCode, scanContentLike, startTime, endTime);
+        }
+
     }
 }
 

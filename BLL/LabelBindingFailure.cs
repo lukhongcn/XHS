@@ -33,10 +33,11 @@ namespace BLL
         public System.Collections.Generic.List<LabelBindingPdaScanFailureInfo> GetRecords(
             string scanRawCode,
             string failureType,
+            string scanFlowCode,
             DateTime startTime,
             DateTime endTime)
         {
-            return dal.GetRecords(scanRawCode, failureType, startTime, endTime);
+            return dal.GetRecords(scanRawCode, failureType, scanFlowCode, startTime, endTime);
         }
     }
 }

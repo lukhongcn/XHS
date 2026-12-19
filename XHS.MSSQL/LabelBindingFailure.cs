@@ -53,6 +53,7 @@ values
         public List<LabelBindingPdaScanFailureInfo> GetRecords(
             string scanRawCode,
             string failureType,
+            string scanFlowCode,
             DateTime startTime,
             DateTime endTime)
         {
@@ -64,7 +65,7 @@ select failure.FailureId, failure.BindingTaskId, failure.CustomerRawCode,
                select top 1 step.StepName
                from tb_ScanFlow flow
                inner join tb_ScanFlowStep step on step.FlowId = flow.FlowId
-               where flow.FlowCode = N'LABEL_BINDING'
+               where flow.FlowCode = coalesce(nullif(@ScanFlowCode, N''), N'LABEL_BINDING')
                  and flow.Enabled = 1
                  and step.StepCode = failure.ScanStage
                order by step.StepNo asc
@@ -78,12 +79,32 @@ select failure.FailureId, failure.BindingTaskId, failure.CustomerRawCode,
 from tb_LabelBindingPdaScanFailure failure
 where (@ScanRawCode = N'' or failure.ScanRawCode like @ScanRawCode)
   and (@FailureType = N'' or failure.FailureType = @FailureType)
+  and (
+       @ScanFlowCode = N''
+       or exists (
+           select 1
+           from tb_ScanFlow flowFilter
+           inner join tb_ScanFlowStep stepFilter on stepFilter.FlowId = flowFilter.FlowId
+           where flowFilter.FlowCode = @ScanFlowCode
+             and flowFilter.Enabled = 1
+             and stepFilter.StepCode = failure.ScanStage
+       )
+       or exists (
+           select 1
+           from tb_ScanFlowScanRecord scanRecord
+           inner join tb_ScanFlow flowRecord on flowRecord.FlowId = scanRecord.FlowId
+           where scanRecord.BindingTaskId = failure.BindingTaskId
+             and flowRecord.FlowCode = @ScanFlowCode
+             and flowRecord.Enabled = 1
+       )
+  )
   and failure.ScanTime >= @StartTime
   and failure.ScanTime < @EndTime
 order by failure.ScanTime desc, failure.FailureId desc";
 
             string normalizedScanRawCode = (scanRawCode ?? string.Empty).Trim();
             string normalizedFailureType = (failureType ?? string.Empty).Trim();
+            string normalizedScanFlowCode = (scanFlowCode ?? string.Empty).Trim();
             SqlParameter[] parameters =
             {
                 new SqlParameter("@ScanRawCode", SqlDbType.NVarChar, 1000)
@@ -91,6 +112,7 @@ order by failure.ScanTime desc, failure.FailureId desc";
                     Value = normalizedScanRawCode.Length == 0 ? string.Empty : "%" + normalizedScanRawCode + "%"
                 },
                 new SqlParameter("@FailureType", SqlDbType.NVarChar, 50) { Value = normalizedFailureType },
+                new SqlParameter("@ScanFlowCode", SqlDbType.VarChar, 50) { Value = normalizedScanFlowCode },
                 new SqlParameter("@StartTime", SqlDbType.DateTime) { Value = startTime },
                 new SqlParameter("@EndTime", SqlDbType.DateTime) { Value = endTime }
             };

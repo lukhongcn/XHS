@@ -1,10 +1,12 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Web.UI;
 using System.Web.UI.WebControls;
 using BLL;
 using ModuleWorkFlow.BLL;
+using XHS.Model;
 
 namespace ModuleWorkFlow
 {
@@ -16,6 +18,16 @@ namespace ModuleWorkFlow
         protected string menuname = "";
         private string menuid = "C02";
         private bool bindingGridPlaceholder;
+
+        private string ScanFlowCode
+        {
+            get { return (Request.QueryString["scanstep"] ?? string.Empty).Trim(); }
+        }
+
+        private bool IsScanFlowQuery
+        {
+            get { return ScanFlowCode.Length > 0; }
+        }
 
         protected override void OnInit(EventArgs e)
         {
@@ -37,6 +49,7 @@ namespace ModuleWorkFlow
             }
             if (ModuleWorkFlow.BLL.Private.checkPrivate(this, menuid, "PQUERY"))
             {
+                ConfigureGrid(IsScanFlowQuery);
 
                 if (!IsPostBack)
                 {
@@ -87,6 +100,12 @@ namespace ModuleWorkFlow
                 return;
             }
 
+            if (IsScanFlowQuery)
+            {
+                BindWxpdaData(startTime, endDate);
+                return;
+            }
+
             DataTable records = new LabelBindingRecord().GetRecords(
                 TextBox_CustomerProductNo.Text,
                 TextBox_ProductNo.Text,
@@ -102,6 +121,138 @@ namespace ModuleWorkFlow
                 MainDataGrid.DataBind();
             }
             Label_Message.Text = string.Format(CultureInfo.InvariantCulture, "共查询到 {0} 条绑定记录。", records.Rows.Count);
+        }
+
+        private void BindWxpdaData(DateTime startTime, DateTime endDate)
+        {
+            string productFilter = (TextBox_ProductNo.Text ?? string.Empty).Trim();
+            if (productFilter.Length == 0)
+            {
+                productFilter = (TextBox_CustomerProductNo.Text ?? string.Empty).Trim();
+            }
+
+            string scanContentLike = string.IsNullOrWhiteSpace(productFilter)
+                ? "%%"
+                : "%" + productFilter.Replace("%", "[%]").Replace("_", "[_]") + "%";
+
+            List<ScanFlowScanRecordInfo> records = new ScanFlowScanRecord()
+                .GetScanRecords(ScanFlowCode, string.Empty, scanContentLike, startTime, endDate);
+            List<PartMasterInfo> partMasters = new XHS.BLL.PartMaster().GetPartMasters() ?? new List<PartMasterInfo>();
+            Dictionary<string, string> partNoByTask = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (ScanFlowScanRecordInfo record in records ?? new List<ScanFlowScanRecordInfo>())
+            {
+                string partNo = string.Equals(record.StepCode, "PART", StringComparison.OrdinalIgnoreCase)
+                    ? (record.ScanContent ?? string.Empty).Trim()
+                    : string.Equals(record.StepCode, "ASSEMBLY", StringComparison.OrdinalIgnoreCase)
+                        ? ExtractPartCodeFromQr(record.ScanContent)
+                        : string.Empty;
+                if (!string.IsNullOrWhiteSpace(partNo) && !string.IsNullOrWhiteSpace(record.BindingTaskId))
+                {
+                    partNoByTask[record.BindingTaskId] = partNo;
+                }
+            }
+
+            List<WxpdaRecordRow> rows = new List<WxpdaRecordRow>();
+            foreach (ScanFlowScanRecordInfo record in records ?? new List<ScanFlowScanRecordInfo>())
+            {
+                string partNo = !string.IsNullOrWhiteSpace(record.BindingTaskId)
+                    && partNoByTask.TryGetValue(record.BindingTaskId, out string taskPartNo)
+                    ? taskPartNo
+                    : string.Equals(record.StepCode, "PART", StringComparison.OrdinalIgnoreCase)
+                        ? (record.ScanContent ?? string.Empty).Trim()
+                        : string.Empty;
+                string bushingCode = string.Equals(record.StepCode, "BUSHING", StringComparison.OrdinalIgnoreCase)
+                    ? ExtractPartCodeFromQr(record.ScanContent)
+                    : string.Empty;
+                rows.Add(new WxpdaRecordRow
+                {
+                    PartNo = partNo,
+                    PartName = FindPartName(partMasters, partNo),
+                    BushingCode = bushingCode,
+                    BushingName = FindPartName(partMasters, bushingCode),
+                    ScanContent = record.ScanContent,
+                    ScanTimeText = record.ScanTime.HasValue ? record.ScanTime.Value.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : string.Empty,
+                    ScanUser = record.ScanUser
+                });
+            }
+
+            MainDataGrid.DataSource = rows.Count == 0 ? new List<WxpdaRecordRow> { new WxpdaRecordRow() } : rows;
+            bindingGridPlaceholder = rows.Count == 0;
+            MainDataGrid.DataBind();
+            bindingGridPlaceholder = false;
+            Label_Message.Text = string.Format(CultureInfo.InvariantCulture, "流程 {0} 共查询到 {1} 条扫码记录。", ScanFlowCode, rows.Count);
+        }
+
+        private void ConfigureGrid(bool wxpda)
+        {
+            if (MainDataGrid.Columns.Count < 9)
+            {
+                return;
+            }
+
+            MainDataGrid.Columns[0].Visible = !wxpda;
+            MainDataGrid.Columns[1].Visible = true;
+            MainDataGrid.Columns[2].Visible = true;
+            MainDataGrid.Columns[3].Visible = true;
+            MainDataGrid.Columns[4].Visible = true;
+            MainDataGrid.Columns[5].Visible = true;
+            MainDataGrid.Columns[6].Visible = true;
+            MainDataGrid.Columns[7].Visible = wxpda;
+            MainDataGrid.Columns[8].Visible = false;
+            if (!wxpda)
+            {
+                return;
+            }
+
+            string[] fields = { "PartNo", "PartName", "BushingCode", "BushingName", "ScanContent", "ScanTimeText", "ScanUser" };
+            string[] headers = { "零件编号", "零件名称", "衬套编码", "衬套名称", "二维码", "扫码时间", "操作者" };
+            for (int i = 0; i < fields.Length; i++)
+            {
+                BoundField field = MainDataGrid.Columns[i + 1] as BoundField;
+                if (field != null)
+                {
+                    field.DataField = fields[i];
+                    field.HeaderText = headers[i];
+                }
+            }
+        }
+
+        private static string FindPartName(List<PartMasterInfo> partMasters, string partNo)
+        {
+            if (string.IsNullOrWhiteSpace(partNo))
+            {
+                return string.Empty;
+            }
+
+            foreach (PartMasterInfo item in partMasters)
+            {
+                if (string.Equals(item.JHSPartNo, partNo, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(item.CustomerMaterialNo, partNo, StringComparison.OrdinalIgnoreCase))
+                {
+                    return item.MaterialName ?? string.Empty;
+                }
+            }
+
+            return string.Empty;
+        }
+
+        private static string ExtractPartCodeFromQr(string scanContent)
+        {
+            if (string.IsNullOrWhiteSpace(scanContent))
+            {
+                return string.Empty;
+            }
+
+            const string fieldPrefix = "10#";
+            int start = scanContent.IndexOf(fieldPrefix, StringComparison.OrdinalIgnoreCase);
+            if (start < 0)
+            {
+                return string.Empty;
+            }
+
+            start += fieldPrefix.Length;
+            int end = scanContent.IndexOf('$', start);
+            return (end < 0 ? scanContent.Substring(start) : scanContent.Substring(start, end - start)).Trim();
         }
 
         private void BindEmptyGrid()
@@ -138,6 +289,17 @@ namespace ModuleWorkFlow
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.None,
                 out value);
+        }
+
+        public sealed class WxpdaRecordRow
+        {
+            public string PartNo { get; set; }
+            public string PartName { get; set; }
+            public string BushingCode { get; set; }
+            public string BushingName { get; set; }
+            public string ScanContent { get; set; }
+            public string ScanTimeText { get; set; }
+            public string ScanUser { get; set; }
         }
 
     }

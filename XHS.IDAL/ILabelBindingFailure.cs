@@ -8,6 +8,7 @@ namespace XHS.IDAL
         System.Collections.Generic.List<LabelBindingPdaScanFailureInfo> GetRecords(
             string scanRawCode,
             string failureType,
+            string scanFlowCode,
             System.DateTime startTime,
             System.DateTime endTime);
     }

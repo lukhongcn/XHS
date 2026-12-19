@@ -328,14 +328,21 @@ public sealed partial class MainForm : Form
                 return;
             }
 
-            WxpdaPartMasterItem? partCodeItem = FindChildPart(currentProductMaster, value);
-            if (partCodeItem == null)
+            bool isCurrentProductPart = string.Equals(
+                    currentProductMaster.JhsPartNo,
+                    value,
+                    StringComparison.OrdinalIgnoreCase)
+                || string.Equals(
+                    currentProductMaster.CustomerMaterialNo,
+                    value,
+                    StringComparison.OrdinalIgnoreCase);
+            if (!isCurrentProductPart)
             {
                 await SaveFailureAsync(
                     value,
                     "PART",
                     "PartCodeNotFound",
-                    "扫描的零件码不在当前产品主数据的衬套清单中。",
+                    "扫描的零件码与当前成品不匹配。",
                     "PartCode",
                     null,
                     "WXPDA零件码",
@@ -344,7 +351,7 @@ public sealed partial class MainForm : Form
                 statusLabel.Text = $"零件码不符合当前产品：{value}";
                 statusLabel.ForeColor = uiTheme.Error;
                 MessageBox.Show(
-                    $"零件码不在当前产品的衬套清单中：\n{value}",
+                    $"零件码与当前成品不匹配：\n{value}",
                     "零件码不匹配",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
@@ -353,12 +360,9 @@ public sealed partial class MainForm : Form
                 return;
             }
 
-            currentPartCodeItem = partCodeItem;
-            string partCode = GetPartMasterKey(partCodeItem, value);
-            int requiredQuantity = Math.Max(1, partCodeItem.ComponentQuantity ?? 1);
-            int scannedQuantity = scannedChildCounts.TryGetValue(partCode, out int currentCount)
-                ? currentCount
-                : 0;
+            // 第 3 步扫描的是当前成品零件号，不是衬套子件号。
+            // 后续第 4 步才根据当前成品的 Children 校验衬套二维码。
+            currentPartCodeItem = currentProductMaster;
             AddScanDraft(
                 "PART",
                 value,
@@ -367,7 +371,7 @@ public sealed partial class MainForm : Form
                 "PartCode");
             operationHistory.Items.Insert(
                 0,
-                $"{DateTime.Now:HH:mm:ss}  [WXPDA零件码] {value}（已绑定 {scannedQuantity}/{requiredQuantity}）");
+                $"{DateTime.Now:HH:mm:ss}  [WXPDA零件码] {value}");
             statusLabel.Text = $"零件码已匹配：{value}，请扫描衬套二维码";
             statusLabel.ForeColor = uiTheme.Success;
             scanPromptLabel.Text = "请扫描衬套二维码";
@@ -488,8 +492,9 @@ public sealed partial class MainForm : Form
             }
 
             string selectedPartKey = GetPartMasterKey(currentPartCodeItem, string.Empty);
-            string scannedPartKey = GetPartMasterKey(child, decoded.MaterialNo);
-            if (!string.Equals(selectedPartKey, scannedPartKey, StringComparison.OrdinalIgnoreCase))
+            string scannedParentKey = child.ParentPartNo
+                ?? GetPartMasterKey(currentProductMaster, string.Empty);
+            if (!string.Equals(selectedPartKey, scannedParentKey, StringComparison.OrdinalIgnoreCase))
             {
                 await SaveFailureAsync(
                     value,
@@ -558,16 +563,9 @@ public sealed partial class MainForm : Form
                 : $"衬套已匹配并填入：{decoded.MaterialNo}，等待下一次扫描";
             UpdateStartProcessingState();
             statusLabel.ForeColor = uiTheme.Success;
-            bool currentPartCompleted = scannedQuantity + 1 >= requiredQuantity;
-            if (currentPartCompleted)
-            {
-                currentPartCodeItem = null;
-            }
             scanPromptLabel.Text = startProcessingButton.Enabled
                 ? "配方已完成，请开始加工"
-                : currentPartCompleted
-                    ? "请扫描下一个零件码"
-                    : "请继续扫描衬套二维码";
+                : "请继续扫描衬套二维码";
             barcodeInput.Clear();
             barcodeInput.Focus();
             return;
@@ -875,6 +873,7 @@ public sealed partial class MainForm : Form
                 "开始加工",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
+            ClearAfterSuccessfulSave();
         }
         catch (Exception ex)
         {
@@ -897,6 +896,14 @@ public sealed partial class MainForm : Form
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
         }
+    }
+
+    private void ClearAfterSuccessfulSave()
+    {
+        scanResultsGrid.Rows.Clear();
+        operationHistory.Items.Clear();
+        operationHistory.Items.Add("暂无扫描记录");
+        ClearInput();
     }
 
     private async Task SaveFailureAsync(

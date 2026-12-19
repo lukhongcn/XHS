@@ -18,6 +18,7 @@ namespace Utility
         public const string ConnectionStringName = "MsSQLConnString";
         public const string LegacyAppSettingName = "MsSQLConnString";
         public const string UseSecurityConnectionStringAppSetting = "UseSecurityConnectionString";
+        public const string UseJsonConnectionStringAppSetting = "UseJsonConnectionString";
 
         private const string JsonDirectoryName = "Config";
         private const string JsonFileName = "BarcodeDesignerConnection.json";
@@ -35,7 +36,13 @@ namespace Utility
         public static string GetConnectionString()
         {
             string jsonPath = GetJsonPath();
-            if (File.Exists(jsonPath))
+            string useJson = ConfigurationManager.AppSettings[UseJsonConnectionStringAppSetting];
+            bool useJsonConnection = !string.Equals(
+                useJson,
+                "false",
+                StringComparison.OrdinalIgnoreCase);
+
+            if (useJsonConnection && File.Exists(jsonPath))
             {
                 return GetJsonConnectionString(jsonPath);
             }

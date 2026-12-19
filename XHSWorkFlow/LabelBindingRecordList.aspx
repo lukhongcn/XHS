@@ -68,6 +68,8 @@
                                 <asp:BoundField DataField="LabelQtyText" HeaderText="包装数量"></asp:BoundField>
                                 <asp:BoundField DataField="ScanTimeText" HeaderText="扫描时间"></asp:BoundField>
                                 <asp:BoundField DataField="ScanUser" HeaderText="操作者"></asp:BoundField>
+                                <asp:BoundField DataField="RuleName" HeaderText="扫码规则" Visible="false"></asp:BoundField>
+                                <asp:BoundField DataField="Status" HeaderText="状态" Visible="false"></asp:BoundField>
                             </Columns>
                             <PagerSettings Mode="Numeric" />
                             <PagerStyle CssClass="table-primary"></PagerStyle>
