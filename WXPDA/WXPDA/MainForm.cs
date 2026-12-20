@@ -171,6 +171,32 @@ public sealed partial class MainForm : Form
             return;
         }
 
+        if (currentOperation == InboundOperation
+            && !productMasterResolved
+            && decoded == null)
+        {
+            await SaveFailureAsync(
+                value,
+                "ASSEMBLY",
+                "InvalidBarcode",
+                "成品标签必须符合 WXPDA 成品二维码规则。",
+                "Product",
+                25,
+                WxpdaBarcodeRule.RuleName,
+                null,
+                null);
+            statusLabel.Text = $"成品标签不符合规则：{WxpdaBarcodeRule.RuleName}";
+            statusLabel.ForeColor = uiTheme.Error;
+            MessageBox.Show(
+                $"请扫描符合规则的成品标签：\n{WxpdaBarcodeRule.RuleName}",
+                "成品标签格式错误",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            barcodeInput.SelectAll();
+            barcodeInput.Focus();
+            return;
+        }
+
         if (decoded != null && currentOperation == InboundOperation && !productMasterResolved)
         {
             partMasterLookupInProgress = true;
