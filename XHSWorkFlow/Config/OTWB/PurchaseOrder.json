@@ -1,0 +1,19 @@
+{
+  "CustomerAbbr": "OTWB",
+  "ParserName": "OTWB",
+  "ParserVersion": "1.0",
+  "DetectionTokens": [ "本地看板配送单", "XTKD", "KD工厂" ],
+  "ItemRowMode": "MultiLine",
+  "LeadingContinuationLines": 1,
+  "PurchaseOrderNumberPattern": "(?<![A-Z0-9])E\\d{17}(?![A-Z0-9])",
+  "ItemRowPattern": "^(?<line>[1-9])(?<part>(?:F\\d{8,}|\\d{9,}[A-Z]{0,3}))",
+  "CompactDatePattern": "(?<!\\d)(20\\d{6})(?:\\s+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?)?",
+  "LineTolerance": 2.5,
+  "DescriptionSearchRange": 22,
+  "Description": { "MinX": 120, "MaxX": 205 },
+  "DeliveryQuantity": { "MinX": 465, "MaxX": 495 },
+  "ReceivedQuantity": { "MinX": 495, "MaxX": 530 },
+  "Unit": { "MinX": 340, "MaxX": 395 },
+  "PackageQuantity": { "MinX": 430, "MaxX": 465 },
+  "ContainerQuantity": { "MinX": 395, "MaxX": 430 }
+}

@@ -41,6 +41,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="PurchaseOrderParserTests.cs" />
+    <Compile Include="OTWBPdfParserTests.cs" />
     <Compile Include="PurchaseOrderXlsParserTests.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>

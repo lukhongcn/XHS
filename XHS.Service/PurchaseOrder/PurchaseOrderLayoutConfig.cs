@@ -10,6 +10,8 @@ namespace XHS.service.PurchaseOrder
         [DataMember] public string ParserName { get; set; }
         [DataMember] public string ParserVersion { get; set; }
         [DataMember] public List<string> DetectionTokens { get; set; }
+        [DataMember] public string ItemRowMode { get; set; }
+        [DataMember] public int LeadingContinuationLines { get; set; }
         [DataMember] public string PurchaseOrderNumberPattern { get; set; }
         [DataMember] public string OrderTypePattern { get; set; }
         [DataMember] public string ItemRowPattern { get; set; }
