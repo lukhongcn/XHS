@@ -78,7 +78,7 @@ begin
     (
         id int identity(1,1) not null constraint PK_tb_purchaseorderdetail primary key,
         purchaseorderid int not null,
-        lineno nvarchar(30) null,
+        [lineno] nvarchar(30) null,
         partno nvarchar(100) null,
         partdescription nvarchar(500) null,
         requireddate datetime null,
@@ -114,6 +114,6 @@ if not exists
 )
 begin
     create index IX_tb_purchaseorderdetail_purchaseorderid
-        on dbo.tb_purchaseorderdetail(purchaseorderid, lineno);
+        on dbo.tb_purchaseorderdetail(purchaseorderid, [lineno]);
 end;
 go

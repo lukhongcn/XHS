@@ -1,5 +1,5 @@
 {
-  "CustomerAbbr": "OTWB",
+  "CustomerAbbr": "QR",
   "ParserName": "OTWB",
   "ParserVersion": "1.0",
   "DetectionTokens": [ "本地看板配送单", "XTKD", "KD工厂" ],

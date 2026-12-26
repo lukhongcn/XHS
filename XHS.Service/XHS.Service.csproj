@@ -83,6 +83,7 @@
     <Compile Include="PurchaseOrder\PurchaseOrderExcelDocument.cs" />
     <Compile Include="PurchaseOrder\XlsPurchaseOrderReader.cs" />
     <Compile Include="PurchaseOrder\XlsPurchaseOrderParser.cs" />
+    <Compile Include="PurchaseOrder\OTWBShippingLabelPdfParser.cs" />
     <Compile Include="SerialNumber\DailySerialNumberGenerator.cs" />
     <Compile Include="ServiceMarker.cs" />
     <Compile Include="UserFieldValuesStore.cs" />

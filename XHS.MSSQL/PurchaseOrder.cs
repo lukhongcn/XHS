@@ -59,7 +59,7 @@ namespace XHS.MSSQL
                     {
                         const string headerSql = "insert into tb_purchaseorder(purchaseorderno,deliveryorderno,ordertype,orderversion,issuedate,agreementno,customerabbr,customername,suppliername,suppliercode,supplieraddress,suppliertelephone,shipfromcode,shiptocode,dockno,dockname,dockaddress,dockcontact,deliverydate) values(@purchaseorderno,@deliveryorderno,@ordertype,@orderversion,@issuedate,@agreementno,@customerabbr,@customername,@suppliername,@suppliercode,@supplieraddress,@suppliertelephone,@shipfromcode,@shiptocode,@dockno,@dockname,@dockaddress,@dockcontact,@deliverydate); select cast(scope_identity() as int);";
                         int id = Convert.ToInt32(SqlHelper.ExecuteScalar(transaction, CommandType.Text, headerSql, BuildHeaderParameters(info)));
-                        const string detailSql = "insert into tb_purchaseorderdetail(purchaseorderid,lineno,partno,partdescription,requireddate,deliveryquantity,receivedquantity,unit,packagequantity,containerquantity,containerno,supplierboxcardno,shipmentpackagequantity,packagecapacity,requiredboxquantity,batchno,recommendedlocation,remark,rawtext) values(@purchaseorderid,@lineno,@partno,@partdescription,@requireddate,@deliveryquantity,@receivedquantity,@unit,@packagequantity,@containerquantity,@containerno,@supplierboxcardno,@shipmentpackagequantity,@packagecapacity,@requiredboxquantity,@batchno,@recommendedlocation,@remark,@rawtext)";
+                        const string detailSql = "insert into tb_purchaseorderdetail(purchaseorderid,[lineno],partno,partdescription,requireddate,deliveryquantity,receivedquantity,unit,packagequantity,containerquantity,containerno,supplierboxcardno,shipmentpackagequantity,packagecapacity,requiredboxquantity,batchno,recommendedlocation,remark,rawtext) values(@purchaseorderid,@lineno,@partno,@partdescription,@requireddate,@deliveryquantity,@receivedquantity,@unit,@packagequantity,@containerquantity,@containerno,@supplierboxcardno,@shipmentpackagequantity,@packagecapacity,@requiredboxquantity,@batchno,@recommendedlocation,@remark,@rawtext)";
                         foreach (PurchaseOrderItemInfo item in info.DeliveryItems ?? new List<PurchaseOrderItemInfo>())
                         {
                             SqlHelper.ExecuteNonQuery(transaction, CommandType.Text, detailSql, BuildDetailParameters(id, item));
@@ -89,7 +89,7 @@ namespace XHS.MSSQL
 
         private List<PurchaseOrderItemInfo> _getPurchaseOrderItems(int purchaseOrderId)
         {
-            const string querystring = "select lineno,partno,partdescription,requireddate,deliveryquantity,receivedquantity,unit,packagequantity,containerquantity,containerno,supplierboxcardno,shipmentpackagequantity,packagecapacity,requiredboxquantity,batchno,recommendedlocation,remark,rawtext from tb_purchaseorderdetail where purchaseorderid=@purchaseorderid order by id";
+            const string querystring = "select [lineno],partno,partdescription,requireddate,deliveryquantity,receivedquantity,unit,packagequantity,containerquantity,containerno,supplierboxcardno,shipmentpackagequantity,packagecapacity,requiredboxquantity,batchno,recommendedlocation,remark,rawtext from tb_purchaseorderdetail where purchaseorderid=@purchaseorderid order by id";
             SqlParameter[] pars = { new SqlParameter("@purchaseorderid", SqlDbType.Int) { Value = purchaseOrderId } };
             DataSet dataSet = Data.getDataSet(querystring, pars);
             List<PurchaseOrderItemInfo> result = new List<PurchaseOrderItemInfo>();
