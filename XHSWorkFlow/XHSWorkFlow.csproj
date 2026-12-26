@@ -320,6 +320,13 @@
     <Compile Include="ShippingGoodsUpload.aspx.designer.cs">
       <DependentUpon>ShippingGoodsUpload.aspx</DependentUpon>
     </Compile>
+    <Compile Include="OTWBShippingGoodsUpload.aspx.cs">
+      <DependentUpon>OTWBShippingGoodsUpload.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="OTWBShippingGoodsUpload.aspx.designer.cs">
+      <DependentUpon>OTWBShippingGoodsUpload.aspx</DependentUpon>
+    </Compile>
     <Compile Include="ShippingGoodsPrintList.aspx.cs">
       <DependentUpon>ShippingGoodsPrintList.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
@@ -469,9 +476,11 @@
     <Content Include="ShippingGoodsREPrintList.aspx" />
     <Content Include="ShippingGoodsClose.aspx" />
     <Content Include="ShippingGoodsUpload.aspx" />
+    <Content Include="OTWBShippingGoodsUpload.aspx" />
     <Content Include="ShippingGoodsView.aspx" />
     <Content Include="Web.config" />
     <Content Include="Config\BarcodeCustomers.json" />
+    <Content Include="Config\OTWB\PurchaseOrder.json" />
     <Content Include="Config\XWD\Date.json" />
     <Content Include="Config\XWD\UI.json" />
     <Content Include="Config\SAIC\Date.json" />
