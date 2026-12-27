@@ -19,6 +19,16 @@ namespace XHS.BLL
             return dal.GetPurchaseOrders(customerAbbr, purchaseOrderNo);
         }
 
+        public List<PurchaseOrderInfo> GetLatestPurchaseOrders(string customerAbbr)
+        {
+            return dal.GetLatestPurchaseOrders(customerAbbr);
+        }
+
+        public List<PurchaseOrderInfo> SearchPurchaseOrders(string customerAbbr, string purchaseOrderNo, string supplierName)
+        {
+            return dal.SearchPurchaseOrders(customerAbbr, purchaseOrderNo, supplierName);
+        }
+
         public PurchaseOrderInfo GetPurchaseOrderById(int id)
         {
             return dal.GetPurchaseOrderById(id);

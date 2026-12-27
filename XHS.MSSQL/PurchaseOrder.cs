@@ -24,6 +24,28 @@ namespace XHS.MSSQL
             return _getPurchaseOrderInfo(querystring, pars);
         }
 
+        public List<PurchaseOrderInfo> GetLatestPurchaseOrders(string customerAbbr)
+        {
+            string querystring = "select top 1 " + HeaderColumns + " from tb_purchaseorder where customerabbr=@customerabbr order by id desc";
+            SqlParameter[] pars =
+            {
+                new SqlParameter("@customerabbr", SqlDbType.NVarChar, 50) { Value = (object)(customerAbbr ?? string.Empty).Trim() }
+            };
+            return _getPurchaseOrderInfo(querystring, pars);
+        }
+
+        public List<PurchaseOrderInfo> SearchPurchaseOrders(string customerAbbr, string purchaseOrderNo, string supplierName)
+        {
+            string querystring = "select " + HeaderColumns + " from tb_purchaseorder where (@customerabbr='' or customerabbr=@customerabbr) and (@purchaseorderno='' or purchaseorderno like '%' + @purchaseorderno + '%') and (@suppliername='' or suppliername like '%' + @suppliername + '%') order by id desc";
+            SqlParameter[] pars =
+            {
+                new SqlParameter("@customerabbr", SqlDbType.NVarChar, 50) { Value = (object)(customerAbbr ?? string.Empty).Trim() },
+                new SqlParameter("@purchaseorderno", SqlDbType.NVarChar, 50) { Value = (object)(purchaseOrderNo ?? string.Empty).Trim() },
+                new SqlParameter("@suppliername", SqlDbType.NVarChar, 200) { Value = (object)(supplierName ?? string.Empty).Trim() }
+            };
+            return _getPurchaseOrderInfo(querystring, pars);
+        }
+
         public PurchaseOrderInfo GetPurchaseOrderById(int id)
         {
             string querystring = "select " + HeaderColumns + " from tb_purchaseorder where id=@id";
