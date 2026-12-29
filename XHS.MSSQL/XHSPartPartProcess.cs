@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Data;
 using System.Data.SqlClient;
+using System.Linq;
 using ModuleWorkFlow.Model;
 using Utility;
 using XHS.IDAL;
@@ -162,6 +163,63 @@ namespace XHS.MSSQL
             };
 
             return _getXHSPartPartProcessInfo(queryString, parameters);
+        }
+
+        public List<XHSPartPartProcessInfo> GetReadyPartProcessesByPartNoIdExcludingPriceTypes(
+            string partNoId,
+            string statusId,
+            IList<string> excludedPriceTypes)
+        {
+            string queryString =
+                "select partprocess.id,partprocess.moduleid,partprocess.partno,partprocess.partno_id,partprocess.processno," +
+                "partprocess.processid,process.processname,partprocess.processorder,partprocess.statusid," +
+                "status.StatusDescription statusname,partprocess.customerProcessid,partprocess.processneedminutes," +
+                "partprocess.totalminutes,partprocess.needproduct,partprocess.unnormalreasonsid,partprocess.departmentid," +
+                "partprocess.isunnormal,partprocess.processcomment,partprocess.processmachineid,process.pricetype," +
+                "partprocess.supplyid,partprocess.relationpartno,partprocess.relationpartnoid,partprocess.startdate," +
+                "partprocess.enddate,partprocess.factstartdate,partprocess.factenddate " +
+                "from tb_partprocess partprocess " +
+                "inner join tb_process process on partprocess.processid=process.processid " +
+                "inner join tb_status status on partprocess.statusid=status.statusid " +
+                "where partprocess.partno_id=@PartNoId " +
+                "and partprocess.statusid=@StatusId ";
+
+            List<SqlParameter> parameters = new List<SqlParameter>
+            {
+                new SqlParameter("@PartNoId", SqlDbType.NVarChar, 100)
+                {
+                    Value = (object)(partNoId ?? string.Empty).Trim()
+                },
+                new SqlParameter("@StatusId", SqlDbType.NVarChar, 100)
+                {
+                    Value = (object)(statusId ?? string.Empty).Trim()
+                }
+            };
+
+            List<string> priceTypes = (excludedPriceTypes ?? new List<string>())
+                .Where(item => !string.IsNullOrWhiteSpace(item))
+                .Select(item => item.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (priceTypes.Count > 0)
+            {
+                List<string> placeholders = new List<string>();
+                for (int index = 0; index < priceTypes.Count; index++)
+                {
+                    string parameterName = "@ExcludedPriceType" + index;
+                    placeholders.Add(parameterName);
+                    parameters.Add(new SqlParameter(parameterName, SqlDbType.NVarChar, 100)
+                    {
+                        Value = priceTypes[index]
+                    });
+                }
+
+                queryString += "and (process.pricetype is null or process.pricetype not in ("
+                    + string.Join(",", placeholders.ToArray()) + ")) ";
+            }
+
+            queryString += "order by partno_id,processorder,id";
+            return _getXHSPartPartProcessInfo(queryString, parameters.ToArray());
         }
 
         public XHSPartPartProcessInfo GetBarcodePartProcess(

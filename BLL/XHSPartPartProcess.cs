@@ -124,6 +124,17 @@ namespace XHS.BLL
             return dal.GetPartProcessesByPartNoIdAndProcessIdAndStatusId(partNoId, processId, statusId);
         }
 
+        public List<XHSPartPartProcessInfo> GetReadyPartProcessesByPartNoIdExcludingPriceTypes(
+            string partNoId,
+            string statusId,
+            IList<string> excludedPriceTypes)
+        {
+            return dal.GetReadyPartProcessesByPartNoIdExcludingPriceTypes(
+                partNoId,
+                statusId,
+                excludedPriceTypes);
+        }
+
         public XHSPartPartProcessInfo GetBarcodePartProcess(
             string partNoId,
             string processId,

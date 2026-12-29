@@ -189,12 +189,26 @@
       <DependentUpon>PartModifyList.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
     </Compile>
+    <Compile Include="PDACJWorkFlow.aspx.cs">
+      <DependentUpon>PDACJWorkFlow.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="PDACJWorkFlow.aspx.designer.cs">
+      <DependentUpon>PDACJWorkFlow.aspx</DependentUpon>
+    </Compile>
     <Compile Include="PDAWorkFlow.aspx.cs">
       <DependentUpon>PDAWorkFlow.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
     </Compile>
     <Compile Include="PDAWorkFlow.aspx.designer.cs">
       <DependentUpon>PDAWorkFlow.aspx</DependentUpon>
+    </Compile>
+    <Compile Include="ZXWorkFlow.aspx.cs">
+      <DependentUpon>ZXWorkFlow.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="ZXWorkFlow.aspx.designer.cs">
+      <DependentUpon>ZXWorkFlow.aspx</DependentUpon>
     </Compile>
     <Compile Include="PDAWorkFlowApiHandlers.cs" />
     <Compile Include="FXWorkFlow.aspx.cs">
@@ -390,6 +404,13 @@
     <Compile Include="LabelBindingPDA.aspx.designer.cs">
       <DependentUpon>LabelBindingPDA.aspx</DependentUpon>
     </Compile>
+    <Compile Include="PDACJWorkFlow.aspx.cs">
+      <DependentUpon>PDACJWorkFlow.aspx</DependentUpon>
+      <SubType>ASPXCodeBehind</SubType>
+    </Compile>
+    <Compile Include="PDACJWorkFlow.aspx.designer.cs">
+      <DependentUpon>PDACJWorkFlow.aspx</DependentUpon>
+    </Compile>
     <Compile Include="PDAWorkFlow.aspx.cs">
       <DependentUpon>PDAWorkFlow.aspx</DependentUpon>
       <SubType>ASPXCodeBehind</SubType>
@@ -443,12 +464,15 @@
     <Content Include="LabelBindingRecordList.aspx" />
     <Content Include="PartModifyEdit.aspx" />
     <Content Include="PartModifyList.aspx" />
+    <Content Include="PDACJWorkFlow.aspx" />
     <Content Include="PDAWorkFlow.aspx" />
+    <Content Include="ZXWorkFlow.aspx" />
     <Content Include="FXWorkFlow.aspx" />
     <Content Include="Json\Pda\Binding.json" />
     <Content Include="Json\Pda\Page.json" />
     <Content Include="Json\Pda\Catalog\PdaProfileCatalog.json" />
     <Content Include="Json\Pda\Profiles\PartProcessDecisionPDA.json" />
+    <Content Include="Json\Pda\Profiles\ZXWorkFlow.json" />
     <Content Include="Json\Pda\Register.json" />
     <Content Include="Json\Pda\Registry\PdaOperatorRegistry.json" />
     <Content Include="PLCResultList.aspx" />
@@ -496,6 +520,7 @@
     <Content Include="Json\Pda\Catalog\PdaProfileCatalog.json" />
     <Content Include="Json\Pda\Profiles\PartProcessDecisionPDA.json" />
     <Content Include="Json\Pda\Registry\PdaOperatorRegistry.json" />
+    <Content Include="PDACJWorkFlow.aspx" />
     <Content Include="PDAWorkFlow.aspx" />
   </ItemGroup>
   <ItemGroup>

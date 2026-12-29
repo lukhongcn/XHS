@@ -1,68 +1,78 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Reflection;
 using System.Web.UI;
 using System.Web.UI.WebControls;
-using ModuleWorkFlow.Model;
+using BLL;
 using XHS.Model;
 
 namespace ModuleWorkFlow
 {
     /// <summary>
-    /// 工序质量判定 PDA 页面。
-    /// 页面采用传统 Web Forms 方式：后台查询、直接绑定 GridView、直接处理按钮事件。
+    /// PDA 扫描流程页面。
+    /// 第一步扫描标签二维码，第二步扫描 partno_id，完成数量后保存。
     /// </summary>
     public partial class PDAWorkFlow : Page
     {
         private const string MenuId = "D01";
         private const string ReadPrivilege = "PQUERY";
         private const string WritePrivilege = "PEDIT";
-        private const string ProcessId = "QMJCPD";
-        private const string ReplacementFirstProcessName = "气密检查";
-        private const string ReplacementReadyStatusName = "就绪";
-        private const string ReadyStatusId = "Ready";
-        private const string ImplementationStatusId = "Implementation";
-        private const string RejectedStatusId = "Reject";
-        private const string RecheckActionCode = "RECHECK";
-        private const string ScrapActionCode = "SCRAP";
-        private const string PackActionCode = "PACK";
+        private const string PermissionName = "PDA扫描流程";
+        private const string FlowCode = "PACKING_PDA_PART_QTY";
+        private const string ContextKey = "PDAWorkFlow.ScanContext";
 
         [Serializable]
-        private sealed class ProcessGridRow
+        private sealed class ScanRow
         {
             public int RowNumber { get; set; }
-            public string Customer { get; set; }
             public string PartNo_Id { get; set; }
-            public string ScannedCode { get; set; }
             public string ReplaceQRCode { get; set; }
             public int ProcessNo { get; set; }
-            public int PLCProcessNo { get; set; }
-            public string ActionCode { get; set; }
-            public string ExpectedId { get; set; }
         }
 
-        private List<ProcessGridRow> GridRows
+        [Serializable]
+        private sealed class HeaderInfo
+        {
+            public string PartNo { get; set; }
+            public string BatchNo { get; set; }
+            public int Quantity { get; set; }
+        }
+
+        [Serializable]
+        private sealed class ScanContext
+        {
+            public string BindingTaskId { get; set; }
+            public int FlowId { get; set; }
+            public int CurrentStepIndex { get; set; }
+            public string HeaderRaw { get; set; }
+            public string PartNo { get; set; }
+            public string BatchNo { get; set; }
+            public int PackageQty { get; set; }
+            public List<ScanFlowStepInfo> Steps { get; set; }
+            public List<ScanRow> Rows { get; set; }
+            public List<ScanFlowScanRecordInfo> Records { get; set; }
+        }
+
+        private ScanContext Current
         {
             get
             {
-                return ViewState["PDAWorkFlow.GridRows"] as List<ProcessGridRow>
-                    ?? new List<ProcessGridRow>();
-            }
-            set
-            {
-                ViewState["PDAWorkFlow.GridRows"] = value;
+                ScanContext context = Session[ContextKey] as ScanContext;
+                if (context == null)
+                {
+                    context = NewContext();
+                    Session[ContextKey] = context;
+                }
+
+                return context;
             }
         }
 
         protected override void OnPreInit(EventArgs e)
         {
-            if (Master is DefaultPDASub)
-            {
-                ((DefaultPDASub)Master).PageTitle = "工序质量判定 PDA";
-            }
-
             if (!IsLoggedIn())
             {
                 RedirectToLogin(string.Empty);
@@ -71,8 +81,13 @@ namespace ModuleWorkFlow
 
             if (!HasPermission(ReadPrivilege))
             {
-                RedirectToLogin("没有访问当前 PDA 的查询权限。");
+                RedirectToLogin("没有访问当前 PDA 扫描流程的权限。");
                 return;
+            }
+
+            if (Master is DefaultPDASub)
+            {
+                ((DefaultPDASub)Master).PageTitle = "PDA扫描流程";
             }
 
             base.OnPreInit(e);
@@ -82,107 +97,66 @@ namespace ModuleWorkFlow
         {
             if (!IsPostBack)
             {
-                ClearCurrent();
-                ShowMessage("请扫描 QRCode。", true);
+                ResetContext();
+                if (InitializeFlow())
+                {
+                    ShowMessage("请扫描标签二维码。", true);
+                }
             }
+
+            BindPage();
         }
 
         protected void txtQRCode_TextChanged(object sender, EventArgs e)
         {
-            string scannedCode = NormalizeScan(txtQRCode.Text);
+            string rawCode = NormalizeScan(txtQRCode.Text);
             txtQRCode.Text = string.Empty;
-            List<ProcessGridRow> rows = CaptureGridRows();
-
-            if (scannedCode.Length == 0)
+            if (rawCode.Length == 0)
             {
-                ShowMessage("请扫描 QRCode。", false);
+                ShowMessage("请扫描二维码。", false);
+                return;
+            }
+
+            ScanContext context = Current;
+            ScanFlowStepInfo step = GetCurrentStep(context);
+            if (step == null)
+            {
+                ShowMessage("扫描流程没有配置有效步骤。", false);
                 return;
             }
 
             try
             {
-                XHS.BLL.XHSPartPartProcess PartPartProcess = new XHS.BLL.XHSPartPartProcess();
-                List<XHSPartPartProcessInfo> readyProcesses =
-                    PartPartProcess.GetPartProcessesByPartNoIdAndProcessIdAndStatusId(
-                        scannedCode,
-                        ProcessId,
-                        ReadyStatusId);
-
-                if (readyProcesses == null || readyProcesses.Count == 0)
+                if (string.Equals(step.StepCode, "PACKAGE_HEADER", StringComparison.OrdinalIgnoreCase))
                 {
-                    ClearCurrent(false);
-                    ShowMessage("没有找到对应的待判工序！", false);
-                    return;
+                    ProcessHeaderScan(context, step, rawCode);
                 }
-
-                if (readyProcesses.Count != 1)
+                else if (string.Equals(step.StepCode, "PARTNO_ID", StringComparison.OrdinalIgnoreCase))
                 {
-                    ClearCurrent(false);
-                    ShowMessage("当前 QRCode 匹配到多条待判工序，请联系管理员确认。", false);
-                    return;
+                    ProcessPartNoIdScan(context, step, rawCode);
                 }
-
-                XHSPartPartProcessInfo current = readyProcesses[0];
-                int plcProcessNo = GetPreviousProcessNo(
-                    PartPartProcess,
-                    current.PartNo_Id,
-                    current.ProcessOrder);
-                if (rows.Any(item => string.Equals(
-                    NormalizeScan(item.PartNo_Id),
-                    NormalizeScan(current.PartNo_Id),
-                    StringComparison.OrdinalIgnoreCase)))
+                else
                 {
-                    ShowMessage("该 QRCode 已经扫入，请勿重复扫描。", false);
-                    return;
+                    throw new InvalidOperationException("不支持的扫描步骤：" + step.StepCode);
                 }
-
-                rows.Add(new ProcessGridRow
-                {
-                    RowNumber = rows.Count + 1,
-                    Customer = GetCustomerName(current.ModuleId),
-                    PartNo_Id = current.PartNo_Id,
-                    ScannedCode = scannedCode,
-                    ReplaceQRCode = current.RelationPartNoId,
-                    ProcessNo = current.ProcessNo ?? 0,
-                    PLCProcessNo = plcProcessNo,
-                    ActionCode = RecheckActionCode,
-                    ExpectedId = Convert.ToString(current.Id)
-                });
-                GridRows = rows;
-                BindProcessGrid(rows);
-                hidPartNoId.Value = NormalizeScan(current.PartNo_Id);
-                hidPartProcessId.Value = Convert.ToString(current.Id);
-                hidScannedCode.Value = scannedCode;
-
-                labModalMessage.Text = "请选择处理动作";
-                labModalMessage.Visible = true;
-                pnlActionModal.Visible = true;
-                btnSave.Visible = true;
-                btnCancel.Visible = true;
-                labScanState.Text = "请选择操作并点击保存";
-                labMessage.Visible = false;
             }
             catch (Exception ex)
             {
-                ClearCurrent(false);
                 ShowMessage(ex.Message, false);
             }
+
+            BindPage();
         }
 
         protected void btnSave_Click(object sender, EventArgs e)
         {
-            List<ProcessGridRow> rows = CaptureGridRows();
-            if (rows.Count == 0)
-            {
-                ShowMessage("请先扫描 QRCode。", false);
-                return;
-            }
+            ScanContext context = Current;
+            CaptureGridRows(context);
 
-            if (rows.Any(item => string.IsNullOrWhiteSpace(item.ActionCode)))
+            if (context.PackageQty <= 0 || context.Rows == null
+                || context.Rows.Count != context.PackageQty)
             {
-                pnlActionModal.Visible = true;
-                labModalMessage.Text = "请选择处理动作后再保存";
-                ShowMessage("请选择操作后再保存。", false);
+                ShowMessage("扫描数量未达到标签数量，不能保存。", false);
                 return;
             }
 
@@ -190,377 +164,294 @@ namespace ModuleWorkFlow
             {
                 if (!HasPermission(WritePrivilege))
                 {
-                    throw new InvalidOperationException("没有执行当前动作的权限。");
+                    throw new InvalidOperationException("没有保存当前 PDA 数据的权限。");
                 }
 
-                foreach (ProcessGridRow row in rows)
+                SaveQRCodeReplacements(context);
+                string saveMessage = new ScanFlowScanRecord().SaveRecords(context.Records);
+                if (!string.IsNullOrWhiteSpace(saveMessage))
                 {
-                    SaveProcessRow(row);
+                    throw new InvalidOperationException(saveMessage);
                 }
 
-                GridRows = new List<ProcessGridRow>();
-                ClearCurrent();
-                labScanState.Text = "保存完成，请扫描下一个 QRCode";
-                ShowMessage("保存成功，共处理 " + rows.Count + " 条工序。", true);
-                txtQRCode.Focus();
+                ResetContext();
+                InitializeFlow();
+                ShowMessage("保存成功，请扫描下一张标签二维码。", true);
             }
             catch (Exception ex)
             {
-                Utility.Log.WriteLog("PDAWorkFlow.log", "批量动作处理异常：" + ex);
-                GridRows = rows;
-                BindProcessGrid(rows);
-                btnSave.Visible = true;
-                btnCancel.Visible = true;
-                pnlActionModal.Visible = false;
-                labScanState.Text = "保存失败，请修改后重试";
+                Utility.Log.WriteLog("PDAWorkFlow.log", "扫描流程保存异常：" + ex);
                 ShowMessage(ex.Message, false);
             }
+
+            BindPage();
         }
 
-        protected void btnCancel_Click(object sender, EventArgs e)
+        private void ProcessHeaderScan(
+            ScanContext context,
+            ScanFlowStepInfo step,
+            string rawCode)
         {
-            GridRows = new List<ProcessGridRow>();
-            BindProcessGrid(GridRows);
-            hidPartNoId.Value = string.Empty;
-            hidPartProcessId.Value = string.Empty;
-            hidScannedCode.Value = string.Empty;
-            pnlActionModal.Visible = false;
-            labModalMessage.Visible = false;
-            btnSave.Visible = false;
-            btnCancel.Visible = false;
-            labScanState.Text = "等待扫描 QRCode";
-            labMessage.Visible = false;
-            txtQRCode.Focus();
+            HeaderInfo header = ParseHeader(rawCode);
+            if (header == null)
+            {
+                throw new InvalidOperationException(
+                    "标签二维码格式无效，应为：品号+YYMMDD+数量。请确认品号主数据和条码内容。 ");
+            }
+
+            context.HeaderRaw = rawCode;
+            context.PartNo = header.PartNo;
+            context.BatchNo = header.BatchNo;
+            context.PackageQty = header.Quantity;
+            context.Rows = new List<ScanRow>();
+            context.Records = new List<ScanFlowScanRecordInfo>();
+            AddScanRecord(context, step, rawCode, 1, "PACKING_HEADER");
+            context.CurrentStepIndex = Math.Min(context.CurrentStepIndex + 1, context.Steps.Count - 1);
+            ShowMessage(
+                "标签解析成功：品号 " + header.PartNo
+                    + "，批号 " + header.BatchNo
+                    + "，数量 " + header.Quantity
+                    + "。请继续扫描 partno_id。",
+                true);
         }
 
-        protected void gvPartProcesses_RowDataBound(object sender, GridViewRowEventArgs e)
+        private void ProcessPartNoIdScan(
+            ScanContext context,
+            ScanFlowStepInfo step,
+            string rawCode)
         {
-            if (e.Row.RowType != DataControlRowType.DataRow)
+            if (context.PackageQty <= 0 || string.IsNullOrWhiteSpace(context.PartNo))
             {
-                return;
+                throw new InvalidOperationException("请先扫描标签二维码。");
             }
 
-            DropDownList action = e.Row.FindControl("ddlAction") as DropDownList;
-            if (action == null)
+            if (context.Rows.Count >= context.PackageQty)
             {
-                return;
+                throw new InvalidOperationException("扫描数量已经达到标签数量，请点击保存。");
             }
 
-            ApplyActionColor(action, action.SelectedValue);
-        }
-
-        protected void ModalAction_Click(object sender, EventArgs e)
-        {
-            Button button = sender as Button;
-            string actionCode = button == null
-                ? string.Empty
-                : Convert.ToString(button.CommandName).Trim().ToUpperInvariant();
-
-            if (actionCode != RecheckActionCode
-                && actionCode != ScrapActionCode
-                && actionCode != PackActionCode)
+            if (context.Rows.Any(item => string.Equals(
+                NormalizeScan(item.PartNo_Id), rawCode,
+                StringComparison.OrdinalIgnoreCase)))
             {
-                ShowMessage("请选择有效的处理动作。", false);
-                return;
+                throw new InvalidOperationException("该 partno_id 已经扫描，请勿重复扫描。");
             }
 
-            List<ProcessGridRow> rows = CaptureGridRows();
-            if (rows.Count == 0)
-            {
-                ShowMessage("请先扫描 QRCode。", false);
-                return;
-            }
-
-            rows[rows.Count - 1].ActionCode = actionCode;
-            GridRows = rows;
-            BindProcessGrid(rows);
-            pnlActionModal.Visible = false;
-            labModalMessage.Visible = false;
-            btnSave.Visible = true;
-            btnCancel.Visible = true;
-            labScanState.Text = "已选择" + GetActionText(actionCode) + "，请点击保存";
-            labMessage.Visible = false;
-            txtQRCode.Focus();
-        }
-
-        private static void ApplyActionColor(DropDownList action, string actionCode)
-        {
-            string color;
-            switch ((actionCode ?? string.Empty).Trim().ToUpperInvariant())
-            {
-                case ScrapActionCode:
-                    color = "#F44336";
-                    break;
-                case PackActionCode:
-                    color = "#2196F3";
-                    break;
-                default:
-                    color = "#4CAF50";
-                    break;
-            }
-
-            action.Style["background-color"] = color;
-            action.Style["color"] = "#FFFFFF";
-        }
-
-        private void SaveProcessRow(ProcessGridRow row)
-        {
-            if (row == null || string.IsNullOrWhiteSpace(row.ActionCode))
-            {
-                throw new InvalidOperationException("存在未选择操作的工序。");
-            }
-
-            string actionCode = row.ActionCode.Trim().ToUpperInvariant();
-            if (actionCode != RecheckActionCode
-                && actionCode != ScrapActionCode
-                && actionCode != PackActionCode)
-            {
-                throw new InvalidOperationException("当前页面不允许该动作。");
-            }
-
-            string partNoId = NormalizeScan(row.PartNo_Id);
-            string expectedId = NormalizeScan(row.ExpectedId);
-            if (partNoId.Length == 0 || expectedId.Length == 0)
-            {
-                throw new InvalidOperationException("当前工序信息已失效，请重新扫描。");
-            }
-
-            XHS.BLL.XHSPartPartProcess PartPartProcess = new XHS.BLL.XHSPartPartProcess();
-            List<XHSPartPartProcessInfo> readyProcesses =
-                PartPartProcess.GetPartProcessesByPartNoIdAndProcessIdAndStatusId(
-                    partNoId,
-                    ProcessId,
-                    ReadyStatusId);
-            if (readyProcesses == null || readyProcesses.Count != 1)
-            {
-                throw new InvalidOperationException("当前工序已经变化，请重新扫描。");
-            }
-
-            XHSPartPartProcessInfo ready = readyProcesses[0];
-            if (!string.Equals(Convert.ToString(ready.Id), expectedId, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException("当前工序记录已经变化，请重新扫描。");
-            }
-
-            List<PartPartProcessInfo> processes = PartPartProcess.GetPartProcessInfoListByPartNoId(partNoId);
-            PartPartProcessInfo current = processes.FirstOrDefault(item =>
-                item != null
-                && item.ProcessNo == ready.ProcessNo
-                && string.Equals(item.ProcessId, ProcessId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(item.StatusId, ReadyStatusId, StringComparison.OrdinalIgnoreCase));
-            if (current == null)
-            {
-                throw new InvalidOperationException("未找到对应的完整工序资料，未执行动作。");
-            }
-
-            string replacementQRCode = NormalizeScan(row.ReplaceQRCode);
-            if (replacementQRCode.Length > 0
-                && string.Equals(replacementQRCode, partNoId, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException("替换QRCode不能与当前QRCode相同。");
-            }
-            ValidateReplacementQRCode(PartPartProcess, replacementQRCode);
-
-            IList batchSource = new ArrayList();
-            XHS.BLL.PLCResult plcResult = new XHS.BLL.PLCResult();
-            switch (actionCode)
-            {
-                case RecheckActionCode:
-                    List<PartPartProcessInfo> recheckSource =
-                        PartPartProcess.GetPartProcessInfoListFromProcessNo(
-                            partNoId, current.ProcessNo);
-                    ProcessRecheckSource(recheckSource, current.ProcessNo);
-                    batchSource.Add(PartPartProcess.UpdatePartProcessFromModifyEdit(recheckSource));
-                    break;
-                case ScrapActionCode:
-                    current.StatusId = RejectedStatusId;
-                    batchSource.Add(PartPartProcess.UpdatePartProcessFromModifyEdit(
-                        new List<PartPartProcessInfo> { current }));
-                    batchSource.Add(PartPartProcess.updateDiscount(partNoId));
-                    break;
-                case PackActionCode:
-                    PartPartProcessInfo nextProcess = processes
-                        .Where(item => item != null
-                            && item.ProcessOrder > current.ProcessOrder)
-                        .OrderBy(item => item.ProcessOrder)
-                        .ThenBy(item => item.ProcessNo)
-                        .FirstOrDefault();
-                    if (nextProcess == null)
-                    {
-                        throw new InvalidOperationException("未找到装箱对应的下一道工序。");
-                    }
-
-                    current.StatusId = ImplementationStatusId;
-                    nextProcess.StatusId = ReadyStatusId;
-                    batchSource.Add(PartPartProcess.UpdatePartProcessFromModifyEdit(
-                        new List<PartPartProcessInfo> { current, nextProcess }));
-                    break;
-            }
-
-            batchSource.Add(plcResult.UpdateDealtMethod(
-                row.PLCProcessNo,
-                GetActionText(actionCode)));
-
-            ModuleWorkFlow.BLL.Schedule schedule = new ModuleWorkFlow.BLL.Schedule();
-            if (!schedule.SaveSchedule(batchSource))
-            {
-                throw new InvalidOperationException("没有更新到工序记录，可能已被其他人处理。");
-            }
-
-            if (replacementQRCode.Length > 0
-                && !PartPartProcess.updateQRCode(partNoId, replacementQRCode))
-            {
-                throw new InvalidOperationException("替换QRCode保存失败。");
-            }
-        }
-
-        private static void ProcessRecheckSource(
-            List<PartPartProcessInfo> processes,
-            int currentProcessNo)
-        {
+            List<XHSPartPartProcessInfo> processes =
+                new XHS.BLL.XHSPartPartProcess().GetPartProcessesByPartNoId(rawCode);
             if (processes == null || processes.Count == 0)
             {
-                throw new InvalidOperationException("未找到重新检测的工序资料。");
+                throw new InvalidOperationException("未找到该 partno_id 对应的工序资料：" + rawCode);
             }
 
-            PartPartProcessInfo current = processes.FirstOrDefault(item =>
-                item != null && item.ProcessNo == currentProcessNo);
-            if (current == null)
+            XHSPartPartProcessInfo matched = processes.FirstOrDefault(item =>
+                item != null && string.Equals(
+                    NormalizeScan(item.PartNo),
+                    NormalizeScan(context.PartNo),
+                    StringComparison.OrdinalIgnoreCase)
+                && string.Equals(
+                    NormalizeScan(item.StatusId),
+                    "Ready",
+                    StringComparison.OrdinalIgnoreCase));
+            if (matched == null)
             {
-                throw new InvalidOperationException("未找到当前重新检测的工序资料。");
+                throw new InvalidOperationException(
+                    "partno_id 不存在对应的 Ready 工序，或品号与标签品号不一致：" + rawCode);
             }
 
-            current.StatusId = ImplementationStatusId;
-
-            PartPartProcessInfo originalNext = processes
-                .Where(item => item != null && item.ProcessOrder > current.ProcessOrder)
-                .OrderBy(item => item.ProcessOrder)
-                .ThenBy(item => item.ProcessNo)
-                .FirstOrDefault();
-
-            foreach (PartPartProcessInfo process in processes
-                .Where(item => item != null && item.ProcessOrder > current.ProcessOrder)
-                .OrderByDescending(item => item.ProcessOrder)
-                .ThenByDescending(item => item.ProcessNo))
+            context.Rows.Add(new ScanRow
             {
-                process.ProcessOrder += 1;
-                if (ReferenceEquals(process, originalNext))
+                RowNumber = context.Rows.Count + 1,
+                PartNo_Id = rawCode,
+                ProcessNo = matched.ProcessNo ?? 0,
+                ReplaceQRCode = string.Empty
+            });
+            AddScanRecord(context, step, rawCode, context.Rows.Count, "PARTNO_ID");
+
+            if (context.Rows.Count == context.PackageQty)
+            {
+                ShowMessage("扫描数量已完成，请检查替换QRCode后点击保存。", true);
+            }
+            else
+            {
+                ShowMessage(
+                    "已扫描 " + context.Rows.Count + " / " + context.PackageQty
+                        + "，请继续扫描 partno_id。",
+                    true);
+            }
+        }
+
+        private void SaveQRCodeReplacements(ScanContext context)
+        {
+            XHS.BLL.XHSPartPartProcess partPartProcess =
+                new XHS.BLL.XHSPartPartProcess();
+            HashSet<string> replacementCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (ScanRow row in context.Rows)
+            {
+                string currentQRCode = NormalizeScan(row.PartNo_Id);
+                string replacementQRCode = NormalizeScan(row.ReplaceQRCode);
+                if (replacementQRCode.Length == 0)
                 {
-                    process.StatusId = "Pending";
+                    continue;
+                }
+
+                if (string.Equals(currentQRCode, replacementQRCode,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("替换QRCode不能与当前QRCode相同：" + currentQRCode);
+                }
+
+                if (!replacementCodes.Add(replacementQRCode))
+                {
+                    throw new InvalidOperationException("替换QRCode不能重复：" + replacementQRCode);
+                }
+
+                List<XHSPartPartProcessInfo> replacementProcesses =
+                    partPartProcess.GetPartProcessesByPartNoId(replacementQRCode);
+                if (replacementProcesses == null || replacementProcesses.Count == 0)
+                {
+                    throw new InvalidOperationException("替换QRCode不存在：" + replacementQRCode);
+                }
+
+                if (!replacementProcesses.Any(item => item != null
+                    && string.Equals(NormalizeScan(item.PartNo),
+                        NormalizeScan(context.PartNo),
+                        StringComparison.OrdinalIgnoreCase)))
+                {
+                    throw new InvalidOperationException("替换QRCode的品号与标签品号不一致：" + replacementQRCode);
+                }
+
+                if (!partPartProcess.updateQRCode(currentQRCode, replacementQRCode))
+                {
+                    throw new InvalidOperationException("替换QRCode保存失败：" + replacementQRCode);
                 }
             }
-
-            PartPartProcessInfo recheck = CloneProcess(originalNext ?? current);
-            recheck.ProcessNo = 0;
-            recheck.ProcessId = "QMJC";
-            recheck.ProcessOrder = current.ProcessOrder + 1;
-            recheck.StatusId = ReadyStatusId;
-            processes.Add(recheck);
         }
 
-        private static int GetPreviousProcessNo(
-            XHS.BLL.XHSPartPartProcess partPartProcess,
-            string partNoId,
-            int? processOrder)
+        private static HeaderInfo ParseHeader(string rawCode)
         {
-            if (partPartProcess == null || string.IsNullOrWhiteSpace(partNoId)
-                || !processOrder.HasValue)
+            string raw = NormalizeScan(rawCode);
+            PartInfo parsed = new XHS.BLL.FactoryBarcodeParser().ParseCustomerBarcode(
+                raw,
+                "FZXHS",
+                "GSFactory",
+                "PDAWorkFlow包装标签-4种品号");
+            if (parsed == null
+                || string.IsNullOrWhiteSpace(parsed.MaterialNo)
+                || string.IsNullOrWhiteSpace(parsed.BatchNo)
+                || parsed.BatchNo.Length != 6
+                || parsed.Qty <= 0
+                || parsed.Qty != decimal.Truncate(parsed.Qty))
             {
-                return 0;
+                return null;
             }
 
-            int previousProcessOrder = processOrder.Value - 1;
-            XHSPartPartProcessInfo previous =
-                (partPartProcess.GetPartProcessesByPartNoId(partNoId)
-                    ?? new List<XHSPartPartProcessInfo>())
-                .Where(item => item != null
-                    && item.ProcessOrder == previousProcessOrder
-                    && item.ProcessNo.HasValue)
-                .OrderBy(item => item.ProcessNo.Value)
-                .FirstOrDefault();
-
-            return previous == null ? 0 : previous.ProcessNo.Value;
-        }
-
-        private static PartPartProcessInfo CloneProcess(PartPartProcessInfo source)
-        {
-            return new PartPartProcessInfo
+            DateTime batchDate;
+            int quantity;
+            if (!DateTime.TryParseExact(
+                    parsed.BatchNo,
+                    "yyMMdd",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.None,
+                    out batchDate)
+                || !int.TryParse(
+                    parsed.Qty.ToString("0", CultureInfo.InvariantCulture),
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out quantity)
+                || quantity <= 0
+                || new XHS.BLL.PartMaster().GetPartMasterByJHSPartNo(parsed.MaterialNo) == null)
             {
-                ModuleId = source.ModuleId,
-                PartNo = source.PartNo,
-                PartNo_Id = source.PartNo_Id,
-                ProcessId = source.ProcessId,
-                ProcessNeedMinutes = source.ProcessNeedMinutes,
-                Priority = source.Priority,
-                StartDate = source.StartDate,
-                SelfStartDate = source.SelfStartDate,
-                SelfEndDate = source.SelfEndDate,
-                isConfirm = source.isConfirm,
-                ProcessComment = source.ProcessComment,
-                ProcessMachineId = source.ProcessMachineId,
-                IsUnnormal = source.IsUnnormal,
-                UnNormalReasonsId = source.UnNormalReasonsId,
-                DepartMentId = source.DepartMentId,
-                NeedProduct = source.NeedProduct,
-                CustomerProcessId = source.CustomerProcessId,
-                RelationPartNo = source.RelationPartNo,
-                RelationPartNoId = source.RelationPartNoId,
-                SameProcessNo = source.SameProcessNo,
-                Ispcnc = source.Ispcnc
+                return null;
+            }
+
+            return new HeaderInfo
+            {
+                PartNo = parsed.MaterialNo,
+                BatchNo = parsed.BatchNo,
+                Quantity = quantity
             };
         }
 
-        private void BindProcessGrid(IList<ProcessGridRow> rows)
+        private void AddScanRecord(
+            ScanContext context,
+            ScanFlowStepInfo step,
+            string rawCode,
+            int seqNo,
+            string barcodeType)
         {
-            List<ProcessGridRow> normalizedRows = (rows ?? new List<ProcessGridRow>())
-                .Select((item, index) =>
-                {
-                    item.RowNumber = index + 1;
-                    return item;
-                })
-                .ToList();
-            gvPartProcesses.DataSource = normalizedRows;
+            context.Records.Add(new ScanFlowScanRecordInfo
+            {
+                FlowId = context.FlowId,
+                FlowCode = FlowCode,
+                BindingTaskId = context.BindingTaskId,
+                StepId = step.StepId,
+                StepCode = step.StepCode,
+                StepName = step.StepName,
+                CustomerId = step.CustomerId,
+                LabelType = step.LabelType,
+                SeqNo = seqNo,
+                ScanContent = rawCode,
+                RuleName = step.RuleName,
+                BarcodeType = barcodeType,
+                Status = "已完成",
+                ScanUser = Convert.ToString(Session["userid"]),
+                DeviceInfo = Request.UserAgent,
+                ClientIp = Request.UserHostAddress,
+                ScanTime = DateTime.Now
+            });
+        }
+
+        private bool InitializeFlow()
+        {
+            ScanContext context = Current;
+            List<ScanFlowStepInfo> steps = new ScanFlowStep()
+                .GetStepsByFlowCode(FlowCode);
+            if (steps == null || steps.Count < 2)
+            {
+                ShowMessage("扫描流程没有配置完整步骤：" + FlowCode, false);
+                return false;
+            }
+
+            context.FlowId = steps[0].FlowId ?? 0;
+            context.Steps = steps.OrderBy(item => item.StepNo ?? int.MaxValue).ToList();
+            context.CurrentStepIndex = 0;
+            return true;
+        }
+
+        private void BindPage()
+        {
+            ScanContext context = Current;
+            litPartNo.Text = Server.HtmlEncode(context.PartNo ?? string.Empty);
+            litBatchNo.Text = Server.HtmlEncode(context.BatchNo ?? string.Empty);
+            litPackageQty.Text = context.PackageQty > 0 ? context.PackageQty.ToString() : string.Empty;
+            int scannedCount = context.Rows == null ? 0 : context.Rows.Count;
+            litScannedQty.Text = scannedCount.ToString();
+            hidPartScanCount.Value = scannedCount.ToString(CultureInfo.InvariantCulture);
+            hidPackageQty.Value = context.PackageQty.ToString(CultureInfo.InvariantCulture);
+            btnSave.Visible = context.PackageQty > 0 && scannedCount == context.PackageQty;
+
+            List<ScanRow> rows = context.Rows ?? new List<ScanRow>();
+            gvPartProcesses.DataSource = rows.Select((item, index) =>
+            {
+                item.RowNumber = index + 1;
+                return item;
+            }).ToList();
             gvPartProcesses.DataBind();
         }
 
-        private string GetReplacementQRCode()
+        private void CaptureGridRows(ScanContext context)
         {
-            if (Request != null && Request.Form != null)
-            {
-                string key = Request.Form.AllKeys.FirstOrDefault(item =>
-                    !string.IsNullOrWhiteSpace(item)
-                    && item.EndsWith("$txtReplaceQRCode", StringComparison.OrdinalIgnoreCase));
-                if (!string.IsNullOrWhiteSpace(key))
-                {
-                    return NormalizeScan(Request.Form[key]);
-                }
-            }
-
-            if (gvPartProcesses.Rows.Count == 0) return string.Empty;
-            TextBox input = gvPartProcesses.Rows[0].FindControl("txtReplaceQRCode") as TextBox;
-            return NormalizeScan(input == null ? string.Empty : input.Text);
-        }
-
-        private List<ProcessGridRow> CaptureGridRows()
-        {
-            List<ProcessGridRow> rows = GridRows ?? new List<ProcessGridRow>();
+            if (context.Rows == null) context.Rows = new List<ScanRow>();
             List<string> replacementValues = GetPostedGridValues("txtReplaceQRCode");
-            List<string> actionValues = GetPostedGridValues("ddlAction");
-
-            for (int index = 0; index < rows.Count; index++)
+            for (int index = 0; index < context.Rows.Count; index++)
             {
                 if (index < replacementValues.Count)
                 {
-                    rows[index].ReplaceQRCode = replacementValues[index];
+                    context.Rows[index].ReplaceQRCode = replacementValues[index];
                 }
-                if (index < actionValues.Count)
-                {
-                    rows[index].ActionCode = actionValues[index].ToUpperInvariant();
-                }
-                rows[index].RowNumber = index + 1;
             }
-
-            return rows;
         }
 
         private List<string> GetPostedGridValues(string controlSuffix)
@@ -572,127 +463,35 @@ namespace ModuleWorkFlow
 
             return Request.Form.AllKeys
                 .Where(item => !string.IsNullOrWhiteSpace(item)
-                    && item.EndsWith("$" + controlSuffix, StringComparison.OrdinalIgnoreCase))
+                    && item.EndsWith("$" + controlSuffix,
+                        StringComparison.OrdinalIgnoreCase))
                 .Select(item => NormalizeScan(Request.Form[item]))
                 .ToList();
         }
 
-        private static void ValidateReplacementQRCode(
-            XHS.BLL.XHSPartPartProcess PartPartProcess,
-            string replacementQRCode)
+        private static ScanFlowStepInfo GetCurrentStep(ScanContext context)
         {
-            if (replacementQRCode.Length == 0) return;
-
-            List<XHSPartPartProcessInfo> replacementProcesses =
-                PartPartProcess.GetPartProcessesByPartNoId(replacementQRCode);
-            XHSPartPartProcessInfo firstProcess = (replacementProcesses
-                    ?? new List<XHSPartPartProcessInfo>())
-                .Where(item => item != null)
-                .OrderBy(item => item.ProcessOrder ?? int.MaxValue)
-                .ThenBy(item => item.Id ?? int.MaxValue)
-                .FirstOrDefault();
-
-            if (firstProcess == null)
-            {
-                throw new InvalidOperationException(
-                    "替换序列码不存在，不能执行替换。 ");
-            }
-
-            if (!string.Equals(firstProcess.ProcessName, ReplacementFirstProcessName,
-                    StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(firstProcess.StatusName, ReplacementReadyStatusName,
-                    StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidOperationException(
-                    "替换序列码的第一道工序必须是气密检查且状态为就绪，当前不符合条件。 ");
-            }
+            return context != null && context.Steps != null
+                && context.CurrentStepIndex >= 0
+                && context.CurrentStepIndex < context.Steps.Count
+                ? context.Steps[context.CurrentStepIndex]
+                : null;
         }
 
-        private void ClearCurrent(bool clearGrid = true)
+        private static ScanContext NewContext()
         {
-            hidPartNoId.Value = string.Empty;
-            hidPartProcessId.Value = string.Empty;
-            hidScannedCode.Value = string.Empty;
-            btnSave.Visible = false;
-            pnlActionModal.Visible = false;
-            labModalMessage.Visible = false;
-            labScanState.Text = "等待扫描 QRCode";
-            if (clearGrid)
+            return new ScanContext
             {
-                GridRows = new List<ProcessGridRow>();
-                gvPartProcesses.DataSource = new List<ProcessGridRow>();
-                gvPartProcesses.DataBind();
-            }
+                BindingTaskId = Guid.NewGuid().ToString("D"),
+                Steps = new List<ScanFlowStepInfo>(),
+                Rows = new List<ScanRow>(),
+                Records = new List<ScanFlowScanRecordInfo>()
+            };
         }
 
-        private string GetPostedValue(string controlSuffix)
+        private void ResetContext()
         {
-            if (Request == null || Request.Form == null) return string.Empty;
-            string key = Request.Form.AllKeys.FirstOrDefault(item =>
-                !string.IsNullOrWhiteSpace(item)
-                && item.EndsWith("$" + controlSuffix, StringComparison.OrdinalIgnoreCase));
-            return key == null ? string.Empty : NormalizeScan(Request.Form[key]);
-        }
-
-        private static string GetActionText(string actionCode)
-        {
-            switch (actionCode)
-            {
-                case RecheckActionCode: return "重检";
-                case ScrapActionCode: return "报废";
-                case PackActionCode: return "装箱";
-                default: return actionCode ?? string.Empty;
-            }
-        }
-
-        private static string GetCustomerName(string moduleId)
-        {
-            switch ((moduleId ?? string.Empty).Trim().ToUpperInvariant())
-            {
-                case "SQSD": return "上汽时代";
-                case "XWD": return "欣旺达";
-                default: return moduleId;
-            }
-        }
-
-        private bool HasPermission(string privilegeName)
-        {
-            if (Session != null && Session["isadmin"] is bool && (bool)Session["isadmin"])
-            {
-                return true;
-            }
-
-            IList privileges = Session == null ? null : Session["iprivate"] as IList;
-            if (privileges == null || string.IsNullOrWhiteSpace(privilegeName))
-            {
-                return false;
-            }
-
-            foreach (object privilege in privileges)
-            {
-                string privilegeMenuId = Convert.ToString(GetPrivilegeMember(privilege, "menuid"));
-                if (!string.Equals(privilegeMenuId, MenuId, StringComparison.OrdinalIgnoreCase)) continue;
-
-                int value;
-                return int.TryParse(
-                    Convert.ToString(GetPrivilegeMember(privilege, privilegeName)),
-                    out value) && value > 0;
-            }
-
-            return false;
-        }
-
-        private static object GetPrivilegeMember(object privilege, string memberName)
-        {
-            if (privilege == null) return null;
-            Type type = privilege.GetType();
-            PropertyInfo property = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
-                .FirstOrDefault(item => string.Equals(item.Name, memberName, StringComparison.OrdinalIgnoreCase));
-            if (property != null) return property.GetValue(privilege, null);
-
-            FieldInfo field = type.GetFields(BindingFlags.Instance | BindingFlags.Public)
-                .FirstOrDefault(item => string.Equals(item.Name, memberName, StringComparison.OrdinalIgnoreCase));
-            return field == null ? null : field.GetValue(privilege);
+            Session[ContextKey] = NewContext();
         }
 
         private bool IsLoggedIn()
@@ -703,14 +502,52 @@ namespace ModuleWorkFlow
                 && !string.IsNullOrWhiteSpace(Convert.ToString(Session["userid"]));
         }
 
+        private bool HasPermission(string privilegeName)
+        {
+            if (Session != null && Session["isadmin"] is bool && (bool)Session["isadmin"])
+            {
+                return true;
+            }
+
+            IList privileges = Session == null ? null : Session["iprivate"] as IList;
+            if (privileges == null) return false;
+            foreach (object privilege in privileges)
+            {
+                if (!string.Equals(Convert.ToString(GetPrivilegeMember(privilege, "menuid")),
+                    MenuId, StringComparison.OrdinalIgnoreCase)) continue;
+
+                int permission;
+                return int.TryParse(Convert.ToString(
+                    GetPrivilegeMember(privilege, privilegeName)), out permission)
+                    && permission > 0;
+            }
+
+            return false;
+        }
+
+        private static object GetPrivilegeMember(object privilege, string memberName)
+        {
+            if (privilege == null) return null;
+            Type type = privilege.GetType();
+            PropertyInfo property = type.GetProperties(BindingFlags.Instance | BindingFlags.Public)
+                .FirstOrDefault(item => string.Equals(item.Name, memberName,
+                    StringComparison.OrdinalIgnoreCase));
+            if (property != null) return property.GetValue(privilege, null);
+            FieldInfo field = type.GetFields(BindingFlags.Instance | BindingFlags.Public)
+                .FirstOrDefault(item => string.Equals(item.Name, memberName,
+                    StringComparison.OrdinalIgnoreCase));
+            return field == null ? null : field.GetValue(privilege);
+        }
+
         private void RedirectToLogin(string message)
         {
             string loginUrl = ResolveUrl("~/login.aspx");
-            string returnUrl = Request.RawUrl;
-            string url = loginUrl + "?ReturnUrl=" + Server.UrlEncode(returnUrl);
+            string url = loginUrl + "?ReturnUrl="
+                + Server.UrlEncode(Request.RawUrl);
             if (!string.IsNullOrWhiteSpace(message))
             {
-                url += "&LoginMessage=NoPermission&PermissionName=" + Server.UrlEncode(message);
+                url += "&LoginMessage=NoPermission&PermissionName="
+                    + Server.UrlEncode(message);
             }
 
             Response.Redirect(url, false);
@@ -719,11 +556,10 @@ namespace ModuleWorkFlow
 
         private void ShowMessage(string message, bool success)
         {
-            labMessage.Text = message ?? string.Empty;
+            labMessage.Text = Server.HtmlEncode(message ?? string.Empty);
             labMessage.Visible = true;
-            labMessage.CssClass = success
-                ? "workflow-status workflow-ok"
-                : "workflow-status workflow-error";
+            labMessage.CssClass = success ? "pda-message pda-ok" : "pda-message pda-error";
+            labScanState.Text = message ?? string.Empty;
         }
 
         private static string NormalizeScan(string value)

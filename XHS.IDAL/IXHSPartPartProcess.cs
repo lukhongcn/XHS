@@ -22,6 +22,11 @@ namespace XHS.IDAL
             string processId,
             string statusId);
 
+        List<XHSPartPartProcessInfo> GetReadyPartProcessesByPartNoIdExcludingPriceTypes(
+            string partNoId,
+            string statusId,
+            IList<string> excludedPriceTypes);
+
         XHSPartPartProcessInfo GetBarcodePartProcess(
             string partNoId,
             string processId,

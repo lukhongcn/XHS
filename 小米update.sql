@@ -13,10 +13,10 @@ BEGIN TRY
     (
         SELECT 1
         FROM dbo.tb_process
-        WHERE ProcessId IN (N'QMJC', N'QMZJ', N'ZX')
+        WHERE ProcessId IN (N'QMJC', N'ZX')
     )
     BEGIN
-        THROW 50001, N'QMJC、QMZJ 或 ZX 已存在，请先检查。', 1;
+        THROW 50001, N'QMJC 或 ZX 已存在，请先检查。', 1;
     END;
 
     INSERT INTO dbo.tb_process
@@ -62,19 +62,24 @@ BEGIN TRY
         0, 1, 0, 1, NULL, NULL, NULL
     ),
     (
-        N'QMZJ', N'气密重检判定', @StartOrder + 20, NULL,
-        N'QMZJ', N'气密重检判定', @StartOrder + 20, 8,
-        NULL, 0, NULL, N'QC', NULL, NULL, NULL, NULL,
-        0, 1, 1, N'design', 0, NULL, N'QA', N'QA',
-        0, 1, 0, 1, NULL, NULL, NULL
-    ),
-    (
-        N'ZX', N'装箱', @StartOrder + 30, NULL,
-        N'ZX', N'装箱', @StartOrder + 30, 8,
+        N'ZX', N'装箱', @StartOrder + 20, NULL,
+        N'ZX', N'装箱', @StartOrder + 20, 8,
         NULL, 0, NULL, N'', NULL, NULL, NULL, NULL,
         0, 1, 1, N'design', 1, NULL, N'A9', N'A9',
         1, 1, 0, 1, NULL, NULL, NULL
     );
+
+    UPDATE dbo.tb_process
+    SET pricetype = 'QMJCPD'
+    WHERE ProcessId = 'QMJCPD';
+
+    UPDATE dbo.tb_process
+    SET pricetype = 'PLC'
+    WHERE ProcessId = 'QMJC';
+
+    DELETE FROM dbo.tb_process
+    WHERE ProcessId = N'QMZJ'
+       OR CustomerProcessId = N'QMZJ';
 
     COMMIT TRANSACTION;
 END TRY
@@ -94,7 +99,7 @@ SELECT
     CustomerProcessId,
     CustomerProcessName
 FROM dbo.tb_process
-WHERE ProcessId IN (N'QMJC', N'QMZJ', N'ZX')
+WHERE ProcessId IN (N'QMJC', N'ZX')
 ORDER BY ListOrder;
 GO
 
@@ -134,7 +139,7 @@ BEGIN TRY
         SELECT 1
         FROM dbo.tb_StandProcess
         WHERE standardProcessName = N'小米'
-          AND processId IN (N'QMJC', N'QMZJ', N'ZX')
+          AND processId IN (N'QMJC', N'ZX')
     )
     BEGIN
         INSERT INTO dbo.tb_StandProcess
@@ -162,11 +167,7 @@ BEGIN TRY
             N'Ready', NULL, 0, -1, N'QMJC', NULL, NULL, NULL, NULL, NULL
         ),
         (
-            2, N'QMZJ', 0, 4, N'小米', CONVERT(NVARCHAR(400), NEWID()),
-            N'Pending', NULL, 0, -1, N'QMZJ', NULL, NULL, NULL, NULL, NULL
-        ),
-        (
-            3, N'ZX', 0, 4, N'小米', CONVERT(NVARCHAR(400), NEWID()),
+            2, N'ZX', 0, 4, N'小米', CONVERT(NVARCHAR(400), NEWID()),
             N'Pending', NULL, 0, -1, N'ZX', NULL, NULL, NULL, NULL, NULL
         );
     END;
@@ -748,4 +749,199 @@ SELECT StatusId, StatusDescription, StatusColor, isSearch, fontColor, menuid
 FROM dbo.tb_status
 WHERE StatusId IN (N'Ready', N'Pending')
 ORDER BY StatusId;
+GO
+
+USE XHS;
+GO
+
+SET XACT_ABORT ON;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    DECLARE @PackingPdaFlowId INT;
+
+    IF EXISTS
+    (
+        SELECT 1
+        FROM dbo.tb_ScanFlow
+        WHERE FlowCode = 'PACKING_PDA_PART_QTY'
+    )
+    BEGIN
+        THROW 51001, N'扫描流程 PACKING_PDA_PART_QTY 已存在，请先检查。', 1;
+    END;
+
+    INSERT INTO dbo.tb_ScanFlow
+    (
+        FlowCode,
+        FlowName,
+        CustomerId,
+        Enabled
+    )
+    VALUES
+    (
+        'PACKING_PDA_PART_QTY',
+        N'装箱 PDA：标签二维码与零件二维码',
+        NULL,
+        1
+    );
+
+    SET @PackingPdaFlowId = CONVERT(INT, SCOPE_IDENTITY());
+
+    INSERT INTO dbo.tb_ScanFlowStep
+    (
+        FlowId,
+        StepNo,
+        StepCode,
+        StepName,
+        ScanType,
+        RuleName,
+        CustomerId,
+        LabelType,
+        AllowRepeat,
+        EndControlId,
+        EndCompareControlId
+    )
+    VALUES
+    (
+        @PackingPdaFlowId,
+        1,
+        'PACKAGE_HEADER',
+        N'扫描标签二维码',
+        'PACKING_HEADER',
+        N'PARTNO_YYMMDD_QTY',
+        NULL,
+        'PACKING_HEADER',
+        0,
+        NULL,
+        NULL
+    ),
+    (
+        @PackingPdaFlowId,
+        2,
+        'PARTNO_ID',
+        N'扫描零件二维码',
+        'PARTNO_ID',
+        N'PARTNO_ID',
+        NULL,
+        'PARTNO_ID',
+        1,
+        'hidPartScanCount',
+        'hidPackageQty'
+    );
+
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0
+        ROLLBACK TRANSACTION;
+
+    THROW;
+END CATCH;
+GO
+
+SELECT
+    f.FlowId,
+    f.FlowCode,
+    f.FlowName,
+    f.Enabled,
+    s.StepNo,
+    s.StepCode,
+    s.StepName,
+    s.ScanType,
+    s.RuleName,
+    s.AllowRepeat,
+    s.EndControlId,
+    s.EndCompareControlId
+FROM dbo.tb_ScanFlow f
+INNER JOIN dbo.tb_ScanFlowStep s
+    ON s.FlowId = f.FlowId
+WHERE f.FlowCode = 'PACKING_PDA_PART_QTY'
+ORDER BY s.StepNo;
+GO
+
+USE XHS;
+GO
+
+SET XACT_ABORT ON;
+
+BEGIN TRY
+    BEGIN TRANSACTION;
+
+    DECLARE @PdaRuleName NVARCHAR(150) = N'PDAWorkFlow包装标签-4种品号';
+    DECLARE @PdaMatchRegex VARCHAR(500) =
+        '^(?<MaterialNo>50040500966|50160500633|5013006605701|5013006602921)(?<BatchNo>[0-9]{6})(?<Qty>[0-9]+)$';
+
+    IF EXISTS
+    (
+        SELECT 1
+        FROM dbo.tb_LabelCodeRule
+        WHERE RuleName = @PdaRuleName
+          AND [Version] = 1
+    )
+    BEGIN
+        UPDATE dbo.tb_LabelCodeRule
+        SET LabelType = 'GSFactory',
+            CustomerId = 'FZXHS',
+            ParseType = 'REGEX',
+            Separator = NULL,
+            KeySeparator = NULL,
+            Enabled = 1,
+            Remark = N'PDAWorkFlow标签：品号+YYMMDD+数量',
+            MatchRegex = @PdaMatchRegex
+        WHERE RuleName = @PdaRuleName
+          AND [Version] = 1;
+    END
+    ELSE
+    BEGIN
+        INSERT INTO dbo.tb_LabelCodeRule
+        (
+            RuleName,
+            LabelType,
+            CustomerId,
+            ParseType,
+            Separator,
+            KeySeparator,
+            [Version],
+            Enabled,
+            Remark,
+            MatchRegex
+        )
+        VALUES
+        (
+            @PdaRuleName,
+            'GSFactory',
+            'FZXHS',
+            'REGEX',
+            NULL,
+            NULL,
+            1,
+            1,
+            N'PDAWorkFlow标签：品号+YYMMDD+数量',
+            @PdaMatchRegex
+        );
+    END;
+
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF XACT_STATE() <> 0
+        ROLLBACK TRANSACTION;
+
+    THROW;
+END CATCH;
+GO
+
+SELECT
+    RuleId,
+    RuleName,
+    LabelType,
+    CustomerId,
+    ParseType,
+    [Version],
+    Enabled,
+    MatchRegex
+FROM dbo.tb_LabelCodeRule
+WHERE RuleName = N'PDAWorkFlow包装标签-4种品号'
+  AND [Version] = 1;
 GO
