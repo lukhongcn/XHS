@@ -1,0 +1,8 @@
+{
+  "flowCode": "PACKING_PDA_PART_QTY",
+  "processId": "ZX",
+  "stepNames": [
+    "扫描标签二维码",
+    "扫描零件二维码"
+  ]
+}

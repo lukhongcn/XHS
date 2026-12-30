@@ -2,8 +2,10 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Web.Script.Serialization;
 using System.Web.UI;
 using System.Web.UI.WebControls;
 using BLL;
@@ -23,6 +25,14 @@ namespace ModuleWorkFlow
         private const string PermissionName = "PDA扫描流程";
         private const string FlowCode = "PACKING_PDA_PART_QTY";
         private const string ContextKey = "PDAWorkFlow.ScanContext";
+        private const string FlowJsonPath = "~/Json/Pda/PDAWorkFlow.json";
+
+        private sealed class FlowJsonConfig
+        {
+            public string FlowCode { get; set; }
+            public string ProcessId { get; set; }
+            public List<string> StepNames { get; set; }
+        }
 
         [Serializable]
         private sealed class ScanRow
@@ -93,6 +103,12 @@ namespace ModuleWorkFlow
             base.OnPreInit(e);
         }
 
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            Page_Load(this, e);
+        }
+
         protected void Page_Load(object sender, EventArgs e)
         {
             if (!IsPostBack)
@@ -102,6 +118,10 @@ namespace ModuleWorkFlow
                 {
                     ShowMessage("请扫描标签二维码。", true);
                 }
+            }
+            else if (Current.Steps == null || Current.Steps.Count < 2)
+            {
+                InitializeFlow();
             }
 
             BindPage();
@@ -174,6 +194,27 @@ namespace ModuleWorkFlow
                     throw new InvalidOperationException(saveMessage);
                 }
 
+                XHS.BLL.XHSPartPartProcess partProcess =
+                    new XHS.BLL.XHSPartPartProcess();
+                foreach (ScanRow row in context.Rows)
+                {
+                    string qrCode = NormalizeScan(row.ReplaceQRCode);
+                    if (qrCode.Length == 0)
+                    {
+                        qrCode = NormalizeScan(row.PartNo_Id);
+                    }
+
+                    if (!partProcess.UpdateStatusByPartNoIdAndProcessNo(
+                        qrCode,
+                        row.ProcessNo,
+                        "Ready",
+                        "Implementation"))
+                    {
+                        throw new InvalidOperationException(
+                            "更新二维码工序状态失败：" + qrCode);
+                    }
+                }
+
                 ResetContext();
                 InitializeFlow();
                 ShowMessage("保存成功，请扫描下一张标签二维码。", true);
@@ -182,6 +223,24 @@ namespace ModuleWorkFlow
             {
                 Utility.Log.WriteLog("PDAWorkFlow.log", "扫描流程保存异常：" + ex);
                 ShowMessage(ex.Message, false);
+            }
+
+            BindPage();
+        }
+
+        protected void btnUnbind_Click(object sender, EventArgs e)
+        {
+            ScanContext context = Current;
+            if (context.PackageQty <= 0 && (context.Rows == null || context.Rows.Count == 0))
+            {
+                ShowMessage("当前没有可解除的绑定。", false);
+                return;
+            }
+
+            ResetContext();
+            if (InitializeFlow())
+            {
+                ShowMessage("已解除当前绑定，请重新扫描标签二维码。", true);
             }
 
             BindPage();
@@ -206,7 +265,9 @@ namespace ModuleWorkFlow
             context.Rows = new List<ScanRow>();
             context.Records = new List<ScanFlowScanRecordInfo>();
             AddScanRecord(context, step, rawCode, 1, "PACKING_HEADER");
-            context.CurrentStepIndex = Math.Min(context.CurrentStepIndex + 1, context.Steps.Count - 1);
+            context.CurrentStepIndex = Math.Min(
+                context.CurrentStepIndex + 1,
+                context.Steps.Count - 1);
             ShowMessage(
                 "标签解析成功：品号 " + header.PartNo
                     + "，批号 " + header.BatchNo
@@ -244,10 +305,15 @@ namespace ModuleWorkFlow
                 throw new InvalidOperationException("未找到该 partno_id 对应的工序资料：" + rawCode);
             }
 
+            FlowJsonConfig flowConfig = LoadFlowJsonConfig();
             XHSPartPartProcessInfo matched = processes.FirstOrDefault(item =>
                 item != null && string.Equals(
                     NormalizeScan(item.PartNo),
                     NormalizeScan(context.PartNo),
+                    StringComparison.OrdinalIgnoreCase)
+                && string.Equals(
+                    NormalizeScan(item.ProcessId),
+                    NormalizeScan(flowConfig.ProcessId),
                     StringComparison.OrdinalIgnoreCase)
                 && string.Equals(
                     NormalizeScan(item.StatusId),
@@ -256,7 +322,7 @@ namespace ModuleWorkFlow
             if (matched == null)
             {
                 throw new InvalidOperationException(
-                    "partno_id 不存在对应的 Ready 工序，或品号与标签品号不一致：" + rawCode);
+                    rawCode + " 对应的装箱工序不是就绪，或品号与标签品号不一致。");
             }
 
             context.Rows.Add(new ScanRow
@@ -314,18 +380,68 @@ namespace ModuleWorkFlow
                     throw new InvalidOperationException("替换QRCode不存在：" + replacementQRCode);
                 }
 
-                if (!replacementProcesses.Any(item => item != null
-                    && string.Equals(NormalizeScan(item.PartNo),
-                        NormalizeScan(context.PartNo),
-                        StringComparison.OrdinalIgnoreCase)))
-                {
-                    throw new InvalidOperationException("替换QRCode的品号与标签品号不一致：" + replacementQRCode);
-                }
+                ValidateReplacementQRCode(
+                    partPartProcess,
+                    currentQRCode,
+                    replacementQRCode,
+                    context.PartNo,
+                    replacementProcesses);
 
                 if (!partPartProcess.updateQRCode(currentQRCode, replacementQRCode))
                 {
                     throw new InvalidOperationException("替换QRCode保存失败：" + replacementQRCode);
                 }
+            }
+        }
+
+        private static void ValidateReplacementQRCode(
+            XHS.BLL.XHSPartPartProcess partPartProcess,
+            string currentQRCode,
+            string replacementQRCode,
+            string expectedPartNo,
+            List<XHSPartPartProcessInfo> replacementProcesses)
+        {
+            List<XHSPartPartProcessInfo> currentProcesses =
+                partPartProcess.GetPartProcessesByPartNoId(currentQRCode)
+                ?? new List<XHSPartPartProcessInfo>();
+
+            XHSPartPartProcessInfo replacementFirst = replacementProcesses
+                .Where(item => item != null)
+                .OrderBy(item => item.ProcessOrder ?? int.MaxValue)
+                .ThenBy(item => item.Id ?? int.MaxValue)
+                .FirstOrDefault();
+            if (replacementFirst == null
+                || !string.Equals(
+                    NormalizeScan(replacementFirst.StatusId),
+                    "Ready",
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "替换QRCode的第一道工序不是就绪：" + replacementQRCode);
+            }
+
+            if (!string.Equals(
+                    NormalizeScan(replacementFirst.PartNo),
+                    NormalizeScan(expectedPartNo),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "替换QRCode的品号与被替换QRCode的品号不一致：" + replacementQRCode);
+            }
+
+            XHSPartPartProcessInfo currentPacking = currentProcesses.FirstOrDefault(item =>
+                item != null
+                && string.Equals(NormalizeScan(item.ProcessId), "ZX", StringComparison.OrdinalIgnoreCase));
+            XHSPartPartProcessInfo replacementPacking = replacementProcesses.FirstOrDefault(item =>
+                item != null
+                && string.Equals(NormalizeScan(item.ProcessId), "ZX", StringComparison.OrdinalIgnoreCase));
+            if (currentPacking == null || replacementPacking == null
+                || !currentPacking.ProcessOrder.HasValue
+                || !replacementPacking.ProcessOrder.HasValue
+                || currentPacking.ProcessOrder.Value != replacementPacking.ProcessOrder.Value)
+            {
+                throw new InvalidOperationException(
+                    "替换QRCode的装箱工序顺序与被替换QRCode不一致：" + replacementQRCode);
             }
         }
 
@@ -337,14 +453,20 @@ namespace ModuleWorkFlow
                 "FZXHS",
                 "GSFactory",
                 "PDAWorkFlow包装标签-4种品号");
-            if (parsed == null
-                || string.IsNullOrWhiteSpace(parsed.MaterialNo)
+            if (parsed == null)
+            {
+                throw new InvalidOperationException(
+                    "标签二维码未匹配规则 PDAWorkFlow包装标签-4种品号，请确认当前运行项目使用的是最新 XHS.BLL。 ");
+            }
+
+            if (string.IsNullOrWhiteSpace(parsed.MaterialNo)
                 || string.IsNullOrWhiteSpace(parsed.BatchNo)
                 || parsed.BatchNo.Length != 6
                 || parsed.Qty <= 0
                 || parsed.Qty != decimal.Truncate(parsed.Qty))
             {
-                return null;
+                throw new InvalidOperationException(
+                    "标签二维码已匹配规则，但品号、批号或数量字段无效。 ");
             }
 
             DateTime batchDate;
@@ -360,10 +482,16 @@ namespace ModuleWorkFlow
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,
                     out quantity)
-                || quantity <= 0
-                || new XHS.BLL.PartMaster().GetPartMasterByJHSPartNo(parsed.MaterialNo) == null)
+                || quantity <= 0)
             {
-                return null;
+                throw new InvalidOperationException(
+                    "标签二维码批号或数量格式无效，批号应为 YYMMDD。 ");
+            }
+
+            if (new XHS.BLL.PartMaster().GetPartMasterByJHSPartNo(parsed.MaterialNo) == null)
+            {
+                throw new InvalidOperationException(
+                    "标签二维码品号未找到主数据：" + parsed.MaterialNo);
             }
 
             return new HeaderInfo
@@ -406,8 +534,22 @@ namespace ModuleWorkFlow
         private bool InitializeFlow()
         {
             ScanContext context = Current;
-            List<ScanFlowStepInfo> steps = new ScanFlowStep()
-                .GetStepsByFlowCode(FlowCode);
+            FlowJsonConfig config = LoadFlowJsonConfig();
+            List<ScanFlowStepInfo> dbSteps = new ScanFlowStep()
+                .GetStepsByFlowCode(config.FlowCode) ?? new List<ScanFlowStepInfo>();
+            List<ScanFlowStepInfo> steps = new List<ScanFlowStepInfo>();
+
+            foreach (string stepName in config.StepNames)
+            {
+                ScanFlowStepInfo step = dbSteps.FirstOrDefault(item =>
+                    item != null
+                    && string.Equals(item.StepName, stepName, StringComparison.OrdinalIgnoreCase));
+                if (step != null)
+                {
+                    steps.Add(step);
+                }
+            }
+
             if (steps == null || steps.Count < 2)
             {
                 ShowMessage("扫描流程没有配置完整步骤：" + FlowCode, false);
@@ -415,9 +557,31 @@ namespace ModuleWorkFlow
             }
 
             context.FlowId = steps[0].FlowId ?? 0;
-            context.Steps = steps.OrderBy(item => item.StepNo ?? int.MaxValue).ToList();
+            context.Steps = steps;
             context.CurrentStepIndex = 0;
             return true;
+        }
+
+        private FlowJsonConfig LoadFlowJsonConfig()
+        {
+            string path = Server.MapPath(FlowJsonPath);
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                throw new InvalidOperationException("PDA 流程 JSON 不存在：" + FlowJsonPath);
+            }
+
+            FlowJsonConfig config = new JavaScriptSerializer()
+                .Deserialize<FlowJsonConfig>(File.ReadAllText(path));
+            if (config == null
+                || !string.Equals(config.FlowCode, FlowCode, StringComparison.OrdinalIgnoreCase)
+                || string.IsNullOrWhiteSpace(config.ProcessId)
+                || config.StepNames == null
+                || config.StepNames.Count == 0)
+            {
+                throw new InvalidOperationException("PDA 流程 JSON 配置无效：" + FlowJsonPath);
+            }
+
+            return config;
         }
 
         private void BindPage()
@@ -430,7 +594,9 @@ namespace ModuleWorkFlow
             litScannedQty.Text = scannedCount.ToString();
             hidPartScanCount.Value = scannedCount.ToString(CultureInfo.InvariantCulture);
             hidPackageQty.Value = context.PackageQty.ToString(CultureInfo.InvariantCulture);
-            btnSave.Visible = context.PackageQty > 0 && scannedCount == context.PackageQty;
+            btnUnbind.Visible = context.PackageQty > 0 || scannedCount > 0;
+            btnSave.Visible = context.PackageQty > 0;
+            btnSave.Enabled = context.PackageQty > 0 && scannedCount == context.PackageQty;
 
             List<ScanRow> rows = context.Rows ?? new List<ScanRow>();
             gvPartProcesses.DataSource = rows.Select((item, index) =>

@@ -1,11 +1,8 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Data;
-using System.Data.SqlClient;
 using System.Linq;
 using ModuleWorkFlow.Model;
-using Utility;
 using XHS.IDAL;
 using XHS.Model;
 using WorkFlow.BLL.Standard;
@@ -90,6 +87,30 @@ namespace XHS.BLL
             string replacementPartNoId)
         {
             return dal.UpdatePartNoId(partNoId, replacementPartNoId);
+        }
+
+        public bool UpdateStatusByPartNoIdAndProcessNo(
+            string partNoId,
+            int? processNo,
+            string sourceStatusId,
+            string targetStatusId)
+        {
+            if (string.IsNullOrWhiteSpace(partNoId)
+                || !processNo.HasValue
+                || string.IsNullOrWhiteSpace(sourceStatusId)
+                || string.IsNullOrWhiteSpace(targetStatusId))
+            {
+                return false;
+            }
+
+            return new ModuleWorkFlow.BLL.Schedule().SaveSchedule(new ArrayList
+            {
+                dal.UpdateStatusByPartNoIdAndProcessNo(
+                    partNoId,
+                    processNo,
+                    sourceStatusId,
+                    targetStatusId)
+            });
         }
 
         public ModuleWorkFlow.Model.ParamterInfo DeletePartProcessesByPartNoId(
@@ -189,7 +210,7 @@ namespace XHS.BLL
 
                     EnsurePartProcessNotExists(processInfo, rejectWhenExists);
 
-                    if (CreatePartProcess(processInfo) <= 0)
+                    if (dal.CreatePartProcess(processInfo) <= 0)
                     {
                         throw new InvalidOperationException(
                             "生成零件工序失败：" + partNoId + ", " + standardInfo.ProcessId);
@@ -238,7 +259,7 @@ namespace XHS.BLL
                     };
 
                     EnsurePartProcessNotExists(processInfo, rejectWhenExists);
-                    if (CreatePartProcess(processInfo) <= 0)
+                    if (dal.CreatePartProcess(processInfo) <= 0)
                     {
                         throw new InvalidOperationException(
                             "生成零件工序失败：" + processInfo.PartNo_Id + ", "
@@ -265,68 +286,23 @@ namespace XHS.BLL
                 throw new ArgumentException("标准工艺名称不能为空", "standardProcessName");
         }
 
-        private static void EnsurePartProcessNotExists(
+        private void EnsurePartProcessNotExists(
             PartProcessInfo processInfo,
             bool rejectWhenExists)
         {
             if (!rejectWhenExists)
                 return;
 
-            string queryString =
-                "select id from tb_partprocess "
-                + "where moduleid=@moduleid and partno_id=@partno_id "
-                + "and processorder=@processorder";
-            SqlParameter[] pars = new SqlParameter[3];
-            pars[0] = new SqlParameter("@moduleid", SqlDbType.NVarChar, 50);
-            pars[0].Value = processInfo.ModuleId;
-            pars[1] = new SqlParameter("@partno_id", SqlDbType.NVarChar, 50);
-            pars[1].Value = processInfo.PartNo_Id;
-            pars[2] = new SqlParameter("@processorder", SqlDbType.Int);
-            pars[2].Value = processInfo.ProcessOrder;
-
-            DataRow existing = Data.getDataRow(queryString, pars);
-            if (existing != null)
+            if (processInfo != null
+                && dal.PartProcessExists(
+                    processInfo.ModuleId,
+                    processInfo.PartNo_Id,
+                    processInfo.ProcessOrder))
             {
                 throw new InvalidOperationException(
                     "零件工序已存在：" + processInfo.PartNo_Id + ", "
                     + processInfo.ProcessId + ", 工序号 " + processInfo.ProcessOrder);
             }
-        }
-
-        private static int CreatePartProcess(PartProcessInfo processInfo)
-        {
-            string queryString =
-                "insert into tb_partprocess "
-                + "(ModuleId,PartNo,ProcessId,PartNo_Id,StatusId,"
-                + "ProcessNeedMinutes,ProcessOrder,priority) "
-                + "values (@moduleid,@partno,@processid,@partno_id,@statusid,"
-                + "@processneedminutes,@processorder,@priority); "
-                + "declare @newPartProcessId int; "
-                + "set @newPartProcessId=convert(int,scope_identity()); "
-                + "update tb_partprocess set processno=@newPartProcessId "
-                + "where id=@newPartProcessId; "
-                + "select @@ROWCOUNT as AffectedRows";
-
-            SqlParameter[] pars = new SqlParameter[8];
-            pars[0] = new SqlParameter("@moduleid", SqlDbType.NVarChar, 50);
-            pars[0].Value = processInfo.ModuleId;
-            pars[1] = new SqlParameter("@partno", SqlDbType.NVarChar, 50);
-            pars[1].Value = processInfo.PartNo;
-            pars[2] = new SqlParameter("@processid", SqlDbType.NVarChar, 50);
-            pars[2].Value = processInfo.ProcessId;
-            pars[3] = new SqlParameter("@partno_id", SqlDbType.NVarChar, 50);
-            pars[3].Value = processInfo.PartNo_Id;
-            pars[4] = new SqlParameter("@statusid", SqlDbType.NVarChar, 50);
-            pars[4].Value = processInfo.StatusId;
-            pars[5] = new SqlParameter("@processneedminutes", SqlDbType.Int);
-            pars[5].Value = processInfo.ProcessNeedMinutes;
-            pars[6] = new SqlParameter("@processorder", SqlDbType.Int);
-            pars[6].Value = processInfo.ProcessOrder;
-            pars[7] = new SqlParameter("@priority", SqlDbType.Int);
-            pars[7].Value = processInfo.Priority;
-
-            object result = Data.getDataScalar(queryString, pars);
-            return result == null ? -1 : Convert.ToInt32(result);
         }
 
         private static void ApplyReplacementQRCode(

@@ -32,6 +32,10 @@ namespace XHS.IDAL
             string processId,
             string statusId);
 
+        bool PartProcessExists(string moduleId, string partNoId, int? processOrder);
+
+        int CreatePartProcess(PartProcessInfo processInfo);
+
         ModuleWorkFlow.Model.ParamterInfo UpdatePartProcessFromModifyEdit(
             List<PartPartProcessInfo> source);
 
@@ -40,6 +44,12 @@ namespace XHS.IDAL
         ModuleWorkFlow.Model.ParamterInfo UpdatePartNoId(
             string partNoId,
             string replacementPartNoId);
+
+        ModuleWorkFlow.Model.ParamterInfo UpdateStatusByPartNoIdAndProcessNo(
+            string partNoId,
+            int? processNo,
+            string sourceStatusId,
+            string targetStatusId);
 
         ModuleWorkFlow.Model.ParamterInfo DeletePartProcessesByPartNoId(
             string partNoId);

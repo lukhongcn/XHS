@@ -18,6 +18,7 @@ namespace ModuleWorkFlow
         protected global::System.Web.UI.WebControls.Literal litPackageQty;
         protected global::System.Web.UI.WebControls.Literal litScannedQty;
         protected global::System.Web.UI.WebControls.GridView gvPartProcesses;
+        protected global::System.Web.UI.WebControls.Button btnUnbind;
         protected global::System.Web.UI.WebControls.Button btnSave;
         protected global::System.Web.UI.WebControls.HiddenField hidPartScanCount;
         protected global::System.Web.UI.WebControls.HiddenField hidPackageQty;

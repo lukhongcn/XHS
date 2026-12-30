@@ -254,6 +254,63 @@ namespace XHS.MSSQL
             return _getBarcodePartProcessInfo(queryString, parameters);
         }
 
+        public bool PartProcessExists(string moduleId, string partNoId, int? processOrder)
+        {
+            const string queryString =
+                "select top 1 id from tb_partprocess "
+                + "where moduleid=@ModuleId and partno_id=@PartNoId "
+                + "and processorder=@ProcessOrder";
+            SqlParameter[] parameters =
+            {
+                new SqlParameter("@ModuleId", SqlDbType.NVarChar, 50)
+                {
+                    Value = (object)(moduleId ?? string.Empty).Trim()
+                },
+                new SqlParameter("@PartNoId", SqlDbType.NVarChar, 100)
+                {
+                    Value = (object)(partNoId ?? string.Empty).Trim()
+                },
+                new SqlParameter("@ProcessOrder", SqlDbType.Int)
+                {
+                    Value = (object)processOrder ?? DBNull.Value
+                }
+            };
+            return Data.getDataRow(queryString, parameters) != null;
+        }
+
+        public int CreatePartProcess(PartProcessInfo processInfo)
+        {
+            if (processInfo == null)
+            {
+                return -1;
+            }
+
+            const string queryString =
+                "insert into tb_partprocess "
+                + "(ModuleId,PartNo,ProcessId,PartNo_Id,StatusId,"
+                + "ProcessNeedMinutes,ProcessOrder,priority) "
+                + "values (@ModuleId,@PartNo,@ProcessId,@PartNoId,@StatusId,"
+                + "@ProcessNeedMinutes,@ProcessOrder,@Priority); "
+                + "declare @NewPartProcessId int; "
+                + "set @NewPartProcessId=convert(int,scope_identity()); "
+                + "update tb_partprocess set processno=@NewPartProcessId "
+                + "where id=@NewPartProcessId; "
+                + "select @@ROWCOUNT as AffectedRows";
+            SqlParameter[] parameters =
+            {
+                new SqlParameter("@ModuleId", SqlDbType.NVarChar, 50) { Value = ToDbValue(processInfo.ModuleId) },
+                new SqlParameter("@PartNo", SqlDbType.NVarChar, 50) { Value = ToDbValue(processInfo.PartNo) },
+                new SqlParameter("@ProcessId", SqlDbType.NVarChar, 50) { Value = ToDbValue(processInfo.ProcessId) },
+                new SqlParameter("@PartNoId", SqlDbType.NVarChar, 100) { Value = ToDbValue(processInfo.PartNo_Id) },
+                new SqlParameter("@StatusId", SqlDbType.NVarChar, 50) { Value = ToDbValue(processInfo.StatusId) },
+                new SqlParameter("@ProcessNeedMinutes", SqlDbType.Int) { Value = ToDbValue(processInfo.ProcessNeedMinutes) },
+                new SqlParameter("@ProcessOrder", SqlDbType.Int) { Value = ToDbValue(processInfo.ProcessOrder) },
+                new SqlParameter("@Priority", SqlDbType.Int) { Value = ToDbValue(processInfo.Priority) }
+            };
+            object result = Data.getDataScalar(queryString, parameters);
+            return result == null ? -1 : Convert.ToInt32(result);
+        }
+
         public ModuleWorkFlow.Model.ParamterInfo UpdatePartProcessFromModifyEdit(
             List<PartPartProcessInfo> source)
         {
@@ -372,6 +429,47 @@ end";
                         new SqlParameter("@ReplacementPartNo_Id", SqlDbType.NVarChar, 100)
                         {
                             Value = (object)(replacementPartNoId ?? string.Empty).Trim()
+                        }
+                    }
+                },
+                AlCOM = new ArrayList { CommandType.Text }
+            };
+        }
+
+        public ModuleWorkFlow.Model.ParamterInfo UpdateStatusByPartNoIdAndProcessNo(
+            string partNoId,
+            int? processNo,
+            string sourceStatusId,
+            string targetStatusId)
+        {
+            const string queryString =
+                "update tb_partprocess set statusid=@TargetStatusId "
+                + "where partno_id=@PartNoId and processno=@ProcessNo "
+                + "and statusid=@SourceStatusId";
+            return new ModuleWorkFlow.Model.ParamterInfo
+            {
+                Sql = queryString,
+                Type = CommandType.Text,
+                AlSQL = new ArrayList { queryString },
+                AlPAR = new ArrayList
+                {
+                    new[]
+                    {
+                        new SqlParameter("@PartNoId", SqlDbType.NVarChar, 100)
+                        {
+                            Value = (object)(partNoId ?? string.Empty).Trim()
+                        },
+                        new SqlParameter("@ProcessNo", SqlDbType.Int)
+                        {
+                            Value = (object)processNo ?? DBNull.Value
+                        },
+                        new SqlParameter("@SourceStatusId", SqlDbType.NVarChar, 50)
+                        {
+                            Value = (object)(sourceStatusId ?? string.Empty).Trim()
+                        },
+                        new SqlParameter("@TargetStatusId", SqlDbType.NVarChar, 50)
+                        {
+                            Value = (object)(targetStatusId ?? string.Empty).Trim()
                         }
                     }
                 },

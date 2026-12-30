@@ -359,7 +359,10 @@ namespace ModuleWorkFlow
             {
                 throw new InvalidOperationException("替换QRCode不能与当前QRCode相同。");
             }
-            ValidateReplacementQRCode(PartPartProcess, replacementQRCode);
+            ValidateReplacementQRCode(
+                PartPartProcess,
+                replacementQRCode,
+                current.PartNo);
 
             IList batchSource = new ArrayList();
             XHS.BLL.PLCResult plcResult = new XHS.BLL.PLCResult();
@@ -579,7 +582,8 @@ namespace ModuleWorkFlow
 
         private static void ValidateReplacementQRCode(
             XHS.BLL.XHSPartPartProcess PartPartProcess,
-            string replacementQRCode)
+            string replacementQRCode,
+            string expectedPartNo)
         {
             if (replacementQRCode.Length == 0) return;
 
@@ -605,6 +609,15 @@ namespace ModuleWorkFlow
             {
                 throw new InvalidOperationException(
                     "替换序列码的第一道工序必须是气密检查且状态为就绪，当前不符合条件。 ");
+            }
+
+            if (!string.Equals(
+                    NormalizeScan(firstProcess.PartNo),
+                    NormalizeScan(expectedPartNo),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException(
+                    "替换QRCode的品号必须与被替换QRCode的品号相同。 ");
             }
         }
 
