@@ -13,6 +13,8 @@ namespace BarcodeDesigner
         public string MenuId { get; set; }
         public string PrintRuleFile { get; set; }
         public string FormatterConfigDirectory { get; set; }
+        public string PrintMode { get; set; }
+        public string PrinterName { get; set; }
 
         public override string ToString()
         {

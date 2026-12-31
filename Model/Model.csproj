@@ -39,6 +39,7 @@
     <Compile Include="CheryScanDisplayRow.cs" />
     <Compile Include="CheryUploadInfo.cs" />
     <Compile Include="PartMasterInfo.cs" />
+    <Compile Include="PartAttributeInfo.cs" />
     <Compile Include="CustomerInfo.cs" />
     <Compile Include="PurchaseOrderInfo.cs" />
     <Compile Include="PurchaseOrderItemInfo.cs" />
