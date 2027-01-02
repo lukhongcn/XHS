@@ -49,6 +49,11 @@ internal sealed class MainForm : Form
     private readonly S7Help s7Help = new S7Help();
     private readonly TextBox log = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both };
     private readonly TextBox plcResultLog = new TextBox { Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both };
+    private readonly string configuredHeartbeatConfigPath;
+    private readonly string configuredModuleId;
+    private readonly string configuredIp;
+    private readonly NotifyIcon trayIcon;
+    private readonly ToolStripMenuItem trayStatusMenuItem;
     private Process serverProcess;
     private StreamWriter heartbeatLogWriter;
     private readonly object heartbeatLogSync = new object();
@@ -63,12 +68,34 @@ internal sealed class MainForm : Form
     private PlcConfig displayTarget;
     private string displayConfigurationError;
 
-    public MainForm()
+    public MainForm(string configPath)
+        : this(configPath, null, null)
     {
+    }
+
+    public MainForm(string configPath, string moduleId, string ipAddress)
+    {
+        configuredHeartbeatConfigPath = string.IsNullOrWhiteSpace(configPath)
+            ? null
+            : Path.GetFullPath(configPath);
+        configuredModuleId = string.IsNullOrWhiteSpace(moduleId) ? null : moduleId.Trim();
+        configuredIp = string.IsNullOrWhiteSpace(ipAddress) ? null : ipAddress.Trim();
         Text = "S7client";
+        Icon = LoadApplicationIcon();
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new Size(900, 620);
         Size = new Size(1080, 700);
+        ShowInTaskbar = false;
+        WindowState = FormWindowState.Minimized;
+        trayStatusMenuItem = new ToolStripMenuItem("正在读取 PLC 状态…") { Enabled = false };
+        trayIcon = new NotifyIcon
+        {
+            Icon = Icon,
+            Text = "S7client",
+            Visible = true,
+            ContextMenuStrip = BuildTrayMenu()
+        };
+        trayIcon.DoubleClick += (sender, args) => ShowMainWindow();
         configuredTestMode = ReadConfiguredTestMode();
         BuildLayout();
         BuildMenu();
@@ -79,6 +106,15 @@ internal sealed class MainForm : Form
         plcValueTimer.Start();
         FormClosing += (sender, args) =>
         {
+            if (args.CloseReason == CloseReason.UserClosing
+                || args.CloseReason == CloseReason.ApplicationExitCall
+                || args.CloseReason == CloseReason.None)
+            {
+                args.Cancel = true;
+                HideToTray();
+                return;
+            }
+
             plcValueTimer.Stop();
             StopHeartbeatMonitor();
             StopBarcodeMonitor();
@@ -86,9 +122,53 @@ internal sealed class MainForm : Form
             StopServer();
             RestoreSystemSleep();
         };
+        FormClosed += (sender, args) => trayIcon.Dispose();
         Shown += (sender, args) => DisableCloseButton();
         Shown += (sender, args) => StartHeartbeatMonitor(sender, args);
         Shown += (sender, args) => StartBarcodeMonitor(sender, args);
+        Shown += (sender, args) => HideToTray();
+    }
+
+    private static Icon LoadApplicationIcon()
+    {
+        string iconPath = Path.Combine(AppContext.BaseDirectory, "s7client.ico");
+        return File.Exists(iconPath) ? new Icon(iconPath) : SystemIcons.Application;
+    }
+
+    private ContextMenuStrip BuildTrayMenu()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("显示 S7client", null, (sender, args) => ShowMainWindow());
+        menu.Items.Add("隐藏窗口", null, (sender, args) => HideToTray());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(trayStatusMenuItem);
+        return menu;
+    }
+
+    private void ShowMainWindow()
+    {
+        ShowInTaskbar = true;
+        Show();
+        WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    private void HideToTray()
+    {
+        Hide();
+        ShowInTaskbar = false;
+        trayIcon.Visible = true;
+    }
+
+    private void UpdateTrayStatus(string status)
+    {
+        string target = displayTarget == null || string.IsNullOrWhiteSpace(displayTarget.Ip)
+            ? "未配置 PLC"
+            : "PLC " + displayTarget.Ip;
+        string text = target + "：" + (status ?? "等待启动");
+        if (text.Length > 63) text = text.Substring(0, 63);
+        trayIcon.Text = text;
+        trayStatusMenuItem.Text = text;
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -483,6 +563,7 @@ internal sealed class MainForm : Form
                 "PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--", "PLC寄存器中的值：--",
                 "PLC寄存器中的值：--", "PLC寄存器中的值：--", "配置错误：" + displayConfigurationError);
             ResetHeartbeatWarning();
+            UpdateTrayStatus("配置错误");
             return;
         }
         if (displayTarget == null || !state.TcpConnected || !state.Flags.HasValue)
@@ -492,6 +573,7 @@ internal sealed class MainForm : Form
                 "PLC寄存器中的值：--", "PLC寄存器中的值：--", displayTarget == null ? "通讯状态：等待启动" : "通讯状态：离线");
             if (displayTarget != null && !string.Equals(state.ConnectionState, "Stopped", StringComparison.OrdinalIgnoreCase))
                 ShowHeartbeatWarning("PLC=" + displayTarget.Ip + " 通讯状态：离线；" + (state.LastError ?? "等待连接"));
+            UpdateTrayStatus(displayTarget == null ? "等待启动" : "通讯离线");
             return;
         }
 
@@ -517,6 +599,7 @@ internal sealed class MainForm : Form
             ShowHeartbeatWarning("PLC=" + displayTarget.Ip + " 通讯或 PLC 心跳异常；" + (state.LastError ?? state.PlcHeartbeatStatus));
         else if (state.PlcHeartbeatHealthy)
             ResetHeartbeatWarning();
+        UpdateTrayStatus(state.TcpConnected && state.PlcHeartbeatHealthy ? "通讯正常" : "通讯异常");
     }
 
     private void UpdateHeartbeatValues(string plcValue, string interaction, string readPermission, string saveStatus, string saveFailure, string barcode, string mesValue, string partProcessResult, string partProcessFailure, string status)
@@ -582,10 +665,12 @@ internal sealed class MainForm : Form
             log.BackColor = SystemColors.Window;
             try
             {
-                HeartbeatConfig displayConfig = s7Help.ReadHeartbeatConfig(configPath);
+                HeartbeatConfig displayConfig = s7Help.ReadHeartbeatConfig(configPath, !string.IsNullOrWhiteSpace(configuredIp));
                 if (displayConfig.Plc == null || displayConfig.Plc.Length != 1)
                     throw new InvalidDataException("生产运行时必须且只能配置一台 PLC。 ");
                 displayTarget = displayConfig.Plc[0];
+                if (!string.IsNullOrWhiteSpace(configuredModuleId)) displayTarget.ModuleId = configuredModuleId;
+                if (!string.IsNullOrWhiteSpace(configuredIp)) displayTarget.Ip = configuredIp;
                 ip.Text = displayTarget.Ip;
                 displayConfigurationError = null;
             }
@@ -600,7 +685,8 @@ internal sealed class MainForm : Form
             string logPath = Path.Combine(logDirectory, "heartbeat-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".log");
             heartbeatLogWriter = new StreamWriter(logPath, false) { AutoFlush = true };
 
-            s7Help.StartHeartbeatMonitor(configPath, WriteHeartbeatLog, WriteHeartbeatLog);
+            s7Help.StartHeartbeatMonitor(configPath, configuredModuleId, configuredIp,
+                WriteHeartbeatLog, WriteHeartbeatLog);
             WriteHeartbeatLog("心跳监控已启动，日志文件：" + logPath);
         }
         catch (Exception ex)
@@ -616,7 +702,8 @@ internal sealed class MainForm : Form
         {
             if (s7Help.IsBarcodeMonitoring) return;
             string configPath = FindHeartbeatConfig();
-            s7Help.StartBarcodeMonitor(configPath, WriteHeartbeatLog, WriteHeartbeatLog);
+            s7Help.StartBarcodeMonitor(configPath, configuredModuleId, configuredIp,
+                WriteHeartbeatLog, WriteHeartbeatLog);
             WriteHeartbeatLog("条码监控线程已启动。");
         }
         catch (Exception ex)
@@ -866,6 +953,9 @@ internal sealed class MainForm : Form
 
     private string FindHeartbeatConfig()
     {
+        if (!string.IsNullOrWhiteSpace(configuredHeartbeatConfigPath))
+            return configuredHeartbeatConfigPath;
+
         string baseDir = AppContext.BaseDirectory;
         string[] candidates =
         {

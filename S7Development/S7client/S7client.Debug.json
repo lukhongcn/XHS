@@ -23,7 +23,6 @@
   "plc": [
     {
       "moduleId": "SQSD",
-      "ip": "127.0.0.1",
       "rack": 0,
       "slot": 1,
       "db": 50,

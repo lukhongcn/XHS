@@ -7,17 +7,44 @@ internal static class Program
 {
     private static void Main(string[] args)
     {
+        if (args.Any(a => string.Equals(a, "--run", StringComparison.OrdinalIgnoreCase)))
+        {
+            string moduleId = ReadString(args, "--m", null);
+            string ip = ReadString(args, "--ip", null);
+            if (string.IsNullOrWhiteSpace(moduleId) || string.IsNullOrWhiteSpace(ip))
+            {
+                MessageBox.Show("生产运行必须指定 --m <moduleid> 和 --ip <PLC地址>。", "S7client 参数错误",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Environment.ExitCode = 2;
+                return;
+            }
+
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new MainForm(ReadString(args, "--config", null), moduleId, ip));
+            return;
+        }
+
         if (args.Length == 0)
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            Application.Run(new MainForm(null));
             return;
         }
 
         string configPath = ReadString(args, "--config", null);
         if (!string.IsNullOrWhiteSpace(configPath))
         {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (!args.Any(a => string.Equals(a, "--monitor", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a, "--check", StringComparison.OrdinalIgnoreCase)))
+            {
+                Application.Run(new MainForm(configPath));
+                return;
+            }
+
             RunConfigured(configPath,
                 args.Any(a => string.Equals(a, "--monitor", StringComparison.OrdinalIgnoreCase)),
                 args.Any(a => string.Equals(a, "--popup", StringComparison.OrdinalIgnoreCase)));

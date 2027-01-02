@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Data.SqlClient;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -97,14 +98,26 @@ public sealed class S7Help : IDisposable
 
     public void StartHeartbeatMonitor(string configPath, Action<string> messageCallback, Action<string> faultCallback)
     {
-        StartRuntime(configPath, messageCallback, faultCallback);
+        StartRuntime(configPath, messageCallback, faultCallback, null, null);
+    }
+
+    public void StartHeartbeatMonitor(string configPath, string moduleId, string ip,
+        Action<string> messageCallback, Action<string> faultCallback)
+    {
+        StartRuntime(configPath, messageCallback, faultCallback, moduleId, ip);
     }
 
     public void StartBarcodeMonitor(string configPath, Action<string> messageCallback, Action<string> faultCallback)
     {
         // Barcode and heartbeat processing are one scheduler now. Keeping this
         // entry point preserves the existing MainForm lifecycle calls.
-        StartRuntime(configPath, messageCallback, faultCallback);
+        StartRuntime(configPath, messageCallback, faultCallback, null, null);
+    }
+
+    public void StartBarcodeMonitor(string configPath, string moduleId, string ip,
+        Action<string> messageCallback, Action<string> faultCallback)
+    {
+        StartRuntime(configPath, messageCallback, faultCallback, moduleId, ip);
     }
 
     public void StopHeartbeatMonitor() { StopRuntime(); }
@@ -296,10 +309,12 @@ public sealed class S7Help : IDisposable
         return databaseSaved;
     }
 
-    private void StartRuntime(string configPath, Action<string> messageCallback, Action<string> faultCallback)
+    private void StartRuntime(string configPath, Action<string> messageCallback, Action<string> faultCallback,
+        string moduleIdOverride, string ipOverride)
     {
-        HeartbeatConfig config = ReadHeartbeatConfig(configPath);
+        HeartbeatConfig config = ReadHeartbeatConfig(configPath, !string.IsNullOrWhiteSpace(ipOverride));
         PlcConfig configuredTarget = GetSingleTarget(config);
+        ApplyCommandLineIdentity(configuredTarget, moduleIdOverride, ipOverride);
         ValidateTiming(config);
         if (config.TestMode && !IsTestPlcAddressAllowed(config, configuredTarget))
             throw new InvalidDataException("测试模式只允许连接配置白名单中的模拟器地址，已拒绝建立 PLC 连接。 ");
@@ -1246,7 +1261,8 @@ public sealed class S7Help : IDisposable
             catch (Exception ex)
             {
                 SetPLCResultProcessorStatus(false, "异常");
-                PublishRuntimeFault("PLC_RESULT_PROCESS error=" + ex.Message);
+                PublishRuntimeFault("PLC_RESULT_PROCESS error=" + ex.Message
+                    + "; " + GetDatabaseConnectionDiagnostic());
             }
             stopEvent.Wait(GetPLCResultProcessIntervalMs());
         }
@@ -1439,6 +1455,18 @@ public sealed class S7Help : IDisposable
         return config.Plc[0];
     }
 
+    private static void ApplyCommandLineIdentity(PlcConfig configuredTarget, string moduleId, string ip)
+    {
+        bool hasModuleId = !string.IsNullOrWhiteSpace(moduleId);
+        bool hasIp = !string.IsNullOrWhiteSpace(ip);
+        if (hasModuleId != hasIp)
+            throw new InvalidDataException("--m 和 --ip 必须同时提供。 ");
+        if (!hasModuleId) return;
+
+        configuredTarget.ModuleId = moduleId.Trim();
+        configuredTarget.Ip = ip.Trim();
+    }
+
     private static void ValidateTiming(HeartbeatConfig config)
     {
         S7CommunicationConfig communication = config.Communication ?? new S7CommunicationConfig();
@@ -1462,6 +1490,11 @@ public sealed class S7Help : IDisposable
 
     public HeartbeatConfig ReadHeartbeatConfig(string configPath)
     {
+        return ReadHeartbeatConfig(configPath, false);
+    }
+
+    public HeartbeatConfig ReadHeartbeatConfig(string configPath, bool allowMissingIp)
+    {
         if (string.IsNullOrWhiteSpace(configPath)) throw new ArgumentException("心跳配置文件路径不能为空。", nameof(configPath));
         using (var stream = File.OpenRead(configPath))
         {
@@ -1474,7 +1507,8 @@ public sealed class S7Help : IDisposable
             ValidateTiming(config);
             foreach (PlcConfig plc in config.Plc)
             {
-                if (plc == null || string.IsNullOrWhiteSpace(plc.Ip)) throw new InvalidDataException("每台 PLC 的配置都必须包含 ip 地址。 ");
+                if (plc == null || (!allowMissingIp && string.IsNullOrWhiteSpace(plc.Ip)))
+                    throw new InvalidDataException("每台 PLC 的配置都必须包含 ip 地址，或通过 --ip 参数提供。 ");
                 if (string.IsNullOrWhiteSpace(plc.ModuleId)) throw new InvalidDataException("每台 PLC 的配置都必须包含 moduleId。 ");
                 plc.ModuleId = plc.ModuleId.Trim();
                 if (plc.Db < 1 || plc.ByteOffset < 0 || plc.Rack < 0 || plc.Slot < 0)
@@ -1581,6 +1615,22 @@ public sealed class S7Help : IDisposable
     {
         int interval;
         return int.TryParse(GetAppSetting("PLCResultProcessIntervalMs"), out interval) && interval >= 100 ? interval : 5000;
+    }
+
+    private static string GetDatabaseConnectionDiagnostic()
+    {
+        try
+        {
+            string connectionString = Utility.BarcodeDesignerConnectionStringUtil.GetConnectionString();
+            SqlConnectionStringBuilder builder = new SqlConnectionStringBuilder(connectionString);
+            return "数据库连接=" + builder.DataSource
+                + "; database=" + builder.InitialCatalog
+                + "; user=" + builder.UserID;
+        }
+        catch (Exception ex)
+        {
+            return "数据库连接配置读取失败=" + ex.Message;
+        }
     }
 
     private static bool IsValidPlcResultCode(int result)

@@ -8,6 +8,7 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>S7client</AssemblyName>
     <RootNamespace>S7client</RootNamespace>
+    <ApplicationIcon>s7client.ico</ApplicationIcon>
   </PropertyGroup>
   <PropertyGroup>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
@@ -22,7 +23,7 @@
     <PackageReference Include="S7netplus" Version="0.20.0" />
     <None Include="S7client.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="S7client.Debug.json" />
-    <None Include="Config\BarcodeDesignerConnection.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Config\BarcodeDesignerConnection.json" CopyToOutputDirectory="Always" />
   </ItemGroup>
   <Target Name="CopyDebugRuntimeConfiguration" AfterTargets="Build" Condition="'$(Configuration)' == 'Debug'">
     <Copy SourceFiles="$(MSBuildProjectDirectory)\S7client.Debug.json"
@@ -30,6 +31,7 @@
           OverwriteReadOnlyFiles="true" />
   </Target>
   <ItemGroup>
+    <Content Include="s7client.ico" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="XHS.BLL">
       <HintPath>..\..\BLL\bin\Debug\XHS.BLL.dll</HintPath>
       <Private>true</Private>
