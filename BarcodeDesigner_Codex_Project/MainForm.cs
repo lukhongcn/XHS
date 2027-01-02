@@ -397,9 +397,8 @@ namespace BarcodeDesigner
                     SetFieldText("SerialNo", Convert.ToString(result.Rows[0]["SerialNo"]));
                 }
 
-                string zplFile = GenerateZplFile(result);
-                PrintZplFile(zplFile);
-                SavePrintRecord(result, zplFile);
+                string printArtifact = PrintGeneratedLabels(result);
+                SavePrintRecord(result, printArtifact);
                 RefreshSerialNumber();
 
                 statusLabel.Text = string.Format(
@@ -498,6 +497,54 @@ namespace BarcodeDesigner
             return outputPath;
         }
 
+        private string PrintGeneratedLabels(DataTable barcodeResult)
+        {
+            string printRulePath = ResolveConfigPath(customerProfile.PrintRuleFile);
+            BarcodePrintRule printRule = BarcodePrintRuleLoader.Load(printRulePath);
+            if (!string.Equals(customerProfile.PrintMode, "Bitmap", StringComparison.OrdinalIgnoreCase))
+            {
+                string zplFile = GenerateZplFile(barcodeResult);
+                PrintZplFile(zplFile);
+                return zplFile;
+            }
+
+            if (!string.Equals(printRule.OutputType, "Bitmap", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ConfigurationErrorsException(
+                    "客户打印模式为 Bitmap，但打印规则 OutputType 不是 Bitmap：" + printRulePath);
+            }
+
+            string printerName = customerProfile.PrinterName;
+            if (string.IsNullOrWhiteSpace(printerName))
+            {
+                printerName = ConfigurationManager.AppSettings["PrinterName"];
+            }
+
+            string outputDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "BitmapOutput");
+            Directory.CreateDirectory(outputDirectory);
+            string artifactPath = Path.Combine(
+                outputDirectory,
+                "label-" + DateTime.Now.ToString("yyyyMMddHHmmssfff") + ".png");
+            BitmapLabelRenderer renderer = new BitmapLabelRenderer();
+            BitmapPrinter printer = new BitmapPrinter();
+            bool first = true;
+
+            foreach (DataRow row in barcodeResult.Rows)
+            {
+                using (Bitmap bitmap = renderer.Render(row, printRule))
+                {
+                    if (first)
+                    {
+                        bitmap.Save(artifactPath, System.Drawing.Imaging.ImageFormat.Png);
+                        first = false;
+                    }
+                    printer.Print(bitmap, printerName, printRule.LabelWidthMm, printRule.LabelHeightMm);
+                }
+            }
+
+            return artifactPath;
+        }
+
         private static string ResolveConfigPath(string fileName)
         {
             if (string.IsNullOrWhiteSpace(fileName))
@@ -515,47 +562,7 @@ namespace BarcodeDesigner
             var values = new List<string>();
             foreach (BarcodePrintValueRule valueRule in printRule.Values)
             {
-                var value = new StringBuilder();
-                foreach (BarcodePrintValuePart part in valueRule.Parts)
-                {
-                    if (!string.IsNullOrWhiteSpace(part.Value))
-                    {
-                        value.Append(part.Value);
-                        continue;
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(part.DateFormat))
-                    {
-                        value.Append(DateTime.Today.ToString(
-                            part.DateFormat,
-                            CultureInfo.InvariantCulture));
-                        continue;
-                    }
-
-                    if (!row.Table.Columns.Contains(part.Field))
-                    {
-                        throw new InvalidOperationException("打印规则字段不存在：" + part.Field);
-                    }
-
-                    string fieldValue = Convert.ToString(row[part.Field]) ?? string.Empty;
-                    int start = part.Start ?? 0;
-                    if (start > fieldValue.Length)
-                    {
-                        throw new InvalidOperationException(
-                            "打印规则字段截取位置超出范围：" + part.Field);
-                    }
-
-                    int length = part.Length ?? fieldValue.Length - start;
-                    if (start + length > fieldValue.Length)
-                    {
-                        throw new InvalidOperationException(
-                            "打印规则字段截取长度超出范围：" + part.Field);
-                    }
-
-                    value.Append(fieldValue.Substring(start, length));
-                }
-
-                values.Add(value.ToString());
+                values.Add(BarcodePrintValueResolver.Resolve(row, valueRule));
             }
 
             return values;

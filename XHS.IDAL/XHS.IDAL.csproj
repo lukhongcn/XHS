@@ -51,6 +51,7 @@
     <Compile Include="IPackingScanRecord.cs" />
     <Compile Include="IPackingUnboundScanRecord.cs" />
     <Compile Include="IPartMaster.cs" />
+    <Compile Include="IPartAttribute.cs" />
     <Compile Include="ICustomer.cs" />
     <Compile Include="IPurchaseOrder.cs" />
     <Compile Include="IXHSPartPartProcess.cs" />

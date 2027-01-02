@@ -48,6 +48,7 @@
     <Compile Include="PackingScanRecord.cs" />
     <Compile Include="PackingUnboundScanRecord.cs" />
     <Compile Include="PartMaster.cs" />
+    <Compile Include="PartAttribute.cs" />
     <Compile Include="Customer.cs" />
     <Compile Include="PurchaseOrder.cs" />
     <Compile Include="XHSPartPartProcess.cs" />
